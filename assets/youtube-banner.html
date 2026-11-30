@@ -1,0 +1,85 @@
+<!doctype html>
+<!-- The YouTube channel banner, 2560 x 1440. Render to PNG:
+	"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless --hide-scrollbars --window-size=2560,1440
+		--screenshot=assets\youtube-banner.png assets\youtube-banner.html
+	YouTube shows only the middle 1546 x 423 on every device (the safe area, marked by .safe when ?guide is in the URL);
+	TVs show all of it, desktops a wide strip. Text and logo stay in the safe area; the chart behind is decoration. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Brackfast YouTube banner</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112..125,600..900&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root {
+	--bg: #0c0e15; --surface: #131722; --line: #232a3b; --fg: #e6e9f2; --muted: #8d95ab;
+	--entry: #2962ff; --target: #22ab94; --stop: #f7931a;
+}
+html, body { margin: 0; width: 2560px; height: 1440px; overflow: hidden; background: var(--bg); }
+#chart { position: absolute; inset: 0; }
+.safe { position: absolute; left: 507px; top: 508px; width: 1546px; height: 423px;
+	display: flex; align-items: center; justify-content: space-between; gap: 64px; padding: 0 40px; box-sizing: border-box; }
+.guide .safe { outline: 2px dashed #ff3b5c; }
+.motto { font-family: "Archivo", sans-serif; font-weight: 900; font-stretch: 125%; font-size: 158px; line-height: 0.92;
+	letter-spacing: -0.03em; color: var(--fg); margin: 0; display: grid; gap: 0.06em; }
+.motto .safe-word { color: transparent; -webkit-text-stroke: 3px var(--fg); }
+.dot-t { color: var(--target); -webkit-text-stroke: 0; }
+.dot-s { color: var(--stop); -webkit-text-stroke: 0; }
+.side { display: grid; gap: 26px; justify-items: start; }
+.brand { display: flex; align-items: center; gap: 26px; }
+.brand svg { width: 116px; height: 116px; }
+.brand span { font: 800 80px/1 "Archivo", sans-serif; font-stretch: 118%; color: var(--fg); letter-spacing: -0.01em; }
+.tag { font: 500 38px/1.3 "Instrument Sans", sans-serif; color: var(--muted); margin: 0; max-width: 20ch; }
+.tag strong { color: var(--fg); font-weight: 600; }
+.chips { display: flex; gap: 14px; font: 600 26px/1 "JetBrains Mono", monospace; color: var(--fg); }
+.chips span { padding: 14px 20px; border: 2px solid var(--line); border-radius: 999px; background: var(--surface);
+	display: inline-flex; align-items: center; gap: 12px; }
+.chips span::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--target); }
+</style>
+</head>
+<body>
+<svg id="chart" viewBox="0 0 2560 1440" xmlns="http://www.w3.org/2000/svg"></svg>
+<div class="safe">
+	<h1 class="motto"><span>Be fast<span class="dot-t">.</span></span><span class="safe-word">Be safe<span class="dot-s">.</span></span></h1>
+	<div class="side">
+		<div class="brand">
+			<svg viewBox="0 0 256 256"><rect width="256" height="256" rx="52" fill="#131722"/>
+				<g fill="none" stroke="#3B6EF5" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+					<path d="M88 36 H42 V220 H88"/><path d="M168 36 H214 V220 H168"/></g>
+				<line x1="128" y1="50" x2="128" y2="206" stroke="#22AB94" stroke-width="18" stroke-linecap="round"/>
+				<rect x="98" y="82" width="60" height="92" rx="8" fill="#22AB94"/></svg>
+			<span>Brackfast</span>
+		</div>
+		<p class="tag"><strong>Bracket orders, clicked into the chart.</strong> Sized to the risk you choose.</p>
+		<div class="chips"><span>Alpaca</span><span>Interactive Brokers</span></div>
+	</div>
+</div>
+<script>
+// The chart behind: candles drifting up across the whole width, faint, with a bracket's three lines (take profit,
+// entry, stop) in the app's colors. A fixed seed: the same picture every time.
+if (location.search.includes("guide")) document.body.classList.add("guide");
+const svg = document.getElementById("chart"), NS = "http://www.w3.org/2000/svg";
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const add = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.appendChild(e); return e; };
+const W = 2560, step = 36, body = 20;
+// The candles stay in the band under the safe area (y 990-1380), climbing from left to right.
+let price = 1330;
+for (let x = 24; x < W; x += step) {
+	const trend = 1330 - (x / W) * 300;                               // y goes up the screen as the price rises
+	const open = price, close = open + (rnd() - 0.5) * 60 + (trend - open) * 0.15;
+	const high = Math.min(open, close) - rnd() * 30, low = Math.max(open, close) + rnd() * 30;
+	const up = close < open, color = up ? "#22ab94" : "#ef5350";
+	add("line", { x1: x, x2: x, y1: Math.max(990, high), y2: Math.min(1400, low), stroke: color, "stroke-width": 3, opacity: 0.2 });
+	add("rect", { x: x - body / 2, y: Math.min(open, close), width: body, height: Math.max(3, Math.abs(close - open)), fill: color, opacity: 0.2 });
+	price = Math.min(1360, Math.max(1010, close));
+}
+// The bracket around the safe area: take profit above, entry just above the text, stop below it.
+const lines = [[250, "#22ab94", "TP"], [455, "#2962ff", "Limit"], [975, "#f7931a", "SL"]];
+for (const [y, color, label] of lines) {
+	add("line", { x1: 0, x2: W, y1: y, y2: y, stroke: color, "stroke-width": 4, "stroke-dasharray": "18 14", opacity: 0.5 });
+	const t = add("text", { x: W - 40, y: y - 16, fill: color, "text-anchor": "end", "font-family": "JetBrains Mono, monospace", "font-size": 34, "font-weight": 600, opacity: 0.75 });
+	t.textContent = label;
+}
+</script>
+</body>
+</html>

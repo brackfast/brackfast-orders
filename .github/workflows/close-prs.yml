@@ -1,0 +1,25 @@
+# The GitHub repository is a read-only mirror: pull requests are closed with a pointer to where fixes go (issues stay
+# open for bug reports, CONTRIBUTING.md). Nothing is checked out or run from the pull request.
+name: Read-only mirror
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Close with a pointer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          MESSAGE: >-
+            Thank you! This repository is a read-only mirror, so pull requests are not merged here (CONTRIBUTING.md).
+            If this fixes a bug, please open an issue and describe the fix there (a diff or a link to this pull
+            request is welcome): it is written into the code and you get an answer when it ships.
+        run: gh pr close "$NUMBER" --comment "$MESSAGE"

@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in Brackfast Orders does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Bugs only, please: wishes and questions go through the feedback form at https://brackfast.io/#feedback.
+        Leave out account numbers, keys and anything else that identifies your account (the log already shortens
+        account numbers).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings, About (for example 0.5.0), or the commit when run from the sources
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows, Linux]
+    validations:
+      required: true
+  - type: dropdown
+    id: gateway
+    attributes:
+      label: Gateway
+      options: [Brackfast Gateway (Alpaca), Brackfast Gateway (simulated account), IB Gateway, TWS]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to the bug
+      description: What you did, one step per line
+      placeholder: |
+        1. Shift+Click an entry on SPY 5m
+        2. Ctrl+Click a stop below it
+        3. Limit Buy [1]
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines (optional)
+      description: The Log tab below the chart, or brackfast-orders.log in %APPDATA%\Brackfast Orders
+      render: text

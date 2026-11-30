@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+	<title>Brackfast Orders</title>
+	<!-- the app icon: a rising candle in a bracket, bold for small sizes; the app's colors (background, Brackfast blue,
+	     take profit teal) -->
+	<rect width="256" height="256" rx="52" fill="#0C0E15"/>
+	<g fill="none" stroke="#3B6EF5" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M88 36 H42 V220 H88"/>
+		<path d="M168 36 H214 V220 H168"/>
+	</g>
+	<line x1="128" y1="50" x2="128" y2="206" stroke="#22AB94" stroke-width="18" stroke-linecap="round"/>
+	<rect x="98" y="82" width="60" height="92" rx="8" fill="#22AB94"/>
+</svg>

@@ -1,0 +1,15 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+dist/
+build/
+*.log
+*.ini
+*.cfg
+.venv-*/
+paper-reports/
+brackfast_orders/_version.py
+brackfast/_edition.py
+
+marketing/video-18/raw-0.5.mkv

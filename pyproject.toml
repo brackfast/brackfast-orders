@@ -1,0 +1,54 @@
+[project]
+name = "brackfast-orders"
+dynamic = ["version"]            # from the git tag (vX.Y.Z), see [tool.hatch.version]
+description = "Brackfast Orders: bracket orders clicked into a chart, sent through a broker gateway"
+requires-python = "==3.13.12"
+license = "FSL-1.1-MIT"
+license-files = ["LICENSE.md"]
+dependencies = [
+	"brackfast-gateway",               # its protocol module only: the messages the gateways speak
+	"aiohttp>=3.11",
+	"msgspec>=0.19",
+	"numpy>=2.1",
+	"imgui-bundle==1.93.0",         # implot API (Spec, drag_line_y) as used in chart.py
+	"tzdata",                       # New York time without the system's zoneinfo (Windows has none; the built program)
+]
+
+[project.scripts]
+brackfast-orders = "brackfast_orders.app:main"
+
+[dependency-groups]
+dev = [
+	"pytest>=8",
+	"pytest-asyncio>=0.24",
+	"cryptography>=44",          # the tests sign test updates (updates.py); the program verifies only (ed25519.py)
+]
+
+[tool.uv.sources]
+brackfast-gateway = { path = "../brackfast-gateway", editable = true }
+
+[tool.uv]
+# reinstall Brackfast Orders (and so rewrite brackfast_orders/_version.py) after a commit or a new tag
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.5"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+# the one place the version is defined: the latest git tag vX.Y.Z (git tag -a v0.2.0). Commits after it
+# give X.Y.(Z+1).devN+g<commit>, uncommitted changes add .d<date>
+source = "vcs"
+raw-options = { fallback_version = "0.0.0" }
+
+[tool.hatch.build.hooks.vcs]
+version-file = "brackfast_orders/_version.py"    # written at install / build (not in git): brackfast_orders.__version__
+
+[tool.hatch.build.targets.wheel]
+# ibkrio: the TWS API client for the IB Gateway connector, copied from pardus (2026-11-16, its 93e5325)
+packages = ["brackfast_orders", "ibkrio"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
