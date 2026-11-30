@@ -4,7 +4,7 @@ What each version brings, for users. The build writes the section of the version
 `dist/brackfast-orders-<version>-changes.md`, next to the archive (for the website). Add a section `## X.Y.Z`
 before tagging `vX.Y.Z`; the newest comes first.
 
-## Next
+## 0.6.0
 
 - **The source code, ready to run:** Brackfast Orders now comes as its source code with its own Python, the same code
   that is public on GitHub (source available under the FSL). Start it with `brackfast-orders.cmd` (Windows) or
@@ -28,8 +28,7 @@ before tagging `vX.Y.Z`; the newest comes first.
 - **A list of symbols while you type one:** the symbol field and the box that opens when you type over the chart
   show the market's symbols matching what you typed, with their names (as in Brackfast Charts); Up / Down and
   Enter or a click take one. With IB (IB's own search: the list comes a moment after you stop typing, US stocks
-  and ETFs) and with the Brackfast Gateway on Alpaca or Massive (it needs the gateway's next version); not with
-  Yahoo Finance.
+  and ETFs) and with the Brackfast Gateway (0.6 or newer).
 - **IB: no more "Duplicate order id"** after restarting Brackfast Orders the same day: IB sometimes hands out an
   order number it has seen before; the order is now placed again with a new number, without an error.
 - **Typing over the chart works right after the start:** the first time, the symbol box opened unseen and took
