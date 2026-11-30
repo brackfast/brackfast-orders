@@ -19,7 +19,10 @@ differences: the history starts at the source release, internal files stay out, 
   internal material). Release tags before it are left out.
 - **Without internal files** in every commit: `marketing/`, `website/` (moved to `../company` on 2026-11-30), `CLAUDE.md`,
   `.claude/`, `TESTING.md`, `tools/paper_test.py`, `paper-reports/` (`EXCLUDE` in the script).
-- **Without personal names:** every author, committer and tagger becomes `Brackfast Orders <noreply@brackfast.io>`;
+- **Without co-author trailers:** `Co-Authored-By:` lines leave the commit messages (GitHub lists a co-author as a
+  contributor; origin keeps them).
+- **Without personal names:** every author, committer and tagger becomes the GitHub account **brackfast-io** (its
+  no-reply address, `IDENTITY`; since 2026-11-30, before `Brackfast Orders <noreply@brackfast.io>`);
   the authors' names, read from the history, are replaced in every file ("The Brackfast Orders authors", first name
   "NAME"). No name is written in the repository for this.
 

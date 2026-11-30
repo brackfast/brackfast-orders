@@ -12,6 +12,8 @@ On a temporary bare clone (origin's history is never touched), with git filter-r
 - **History from the source release on:** the commit tagged `BASE_TAG` becomes the first commit (no parents: a
   graft made permanent); what came before it is not published. Tags older than it are left out.
 - **Internal files left out** in every commit: `EXCLUDE` (marketing, internal notes, the paper test).
+- **No co-author trailers:** "Co-Authored-By:" lines leave the commit messages (GitHub would list a co-author as the
+  repository's contributor).
 - **No personal name:** every author, committer and tagger becomes `IDENTITY`; the authors' names, read from the
   history (none is written here), are replaced in every file (full name -> `AUTHORS`, first name -> `FIRST_NAME`).
 
@@ -33,7 +35,12 @@ GITHUB_URL = re.compile(r"^(git@github\.com:|https://github\.com/)[\w.-]+/[\w.-]
 BASE_TAG = "source-release"                 # the first published commit (annotated tag on origin, not pushed)
 RELEASE_TAG = re.compile(r"^v\d+\.\d+\.\d+")
 EXCLUDE = ["marketing/", "website/", "CLAUDE.md", ".claude/", "TESTING.md", "tools/paper_test.py", "paper-reports/"]
-IDENTITY = "Brackfast Orders <noreply@brackfast.io>"
+IDENTITY = "Brackfast <363213632+brackfast-io@users.noreply.github.com>"     # the GitHub account brackfast-io (its no-reply address): its commits; until 2026-11-30 "Brackfast Orders <noreply@brackfast.io>"
+# commit messages without their co-author trailers (origin keeps them): GitHub lists a co-author as a contributor
+STRIP_TRAILERS = (
+	"lines = [l for l in message.split(b'\\n') if not l.lower().startswith(b'co-authored-by:')]\n"
+	"return b'\\n'.join(lines).rstrip() + b'\\n'"
+)
 AUTHORS = "The Brackfast Orders authors"
 FIRST_NAME = "NAME"
 UMLAUTS = [{"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"},
@@ -94,12 +101,14 @@ def rewritten_clone(work: Path) -> Path:
 	expressions.write_text("\n".join(replacements(names)) + "\n", encoding="utf-8")
 	paths.write_text("".join(f"{p}\n" for p in EXCLUDE), encoding="utf-8")
 	subprocess.run(["uvx", "git-filter-repo", "--force", "--mailmap", str(mailmap), "--replace-text", str(expressions),
-		"--paths-from-file", str(paths), "--invert-paths"], cwd=clone, check=True)
+		"--paths-from-file", str(paths), "--invert-paths", "--message-callback", STRIP_TRAILERS], cwd=clone, check=True)
 	for ref in git("for-each-ref", "refs/replace", "--format=%(refname)", cwd=clone).splitlines():
 		git("update-ref", "-d", ref, cwd=clone)
 	left = [n for n in people(clone)[0] if n != IDENTITY.split(" <")[0]]
 	if left:
 		sys.exit(f"names left in the rewritten history: {left}")
+	if "co-authored-by:" in git("log", "--all", "--format=%B", cwd=clone).lower():
+		sys.exit("co-author trailers left in the rewritten history")
 	roots = git("rev-list", "--max-parents=0", "main", cwd=clone).split()
 	if len(roots) != 1:
 		sys.exit(f"the rewritten history has {len(roots)} first commits, not 1")
