@@ -18,6 +18,17 @@ connects to a gateway:
 
 ## Run
 
+Brackfast Orders uses the Brackfast Gateway's protocol module from a folder next to it, so clone both side by side
+(the ready program, without any of this, is on [brackfast.io](https://brackfast.io)):
+
+```bash
+git clone https://github.com/brackfast/brackfast-gateway.git
+git clone https://github.com/brackfast/brackfast-orders.git
+cd brackfast-orders
+```
+
+Python 3.13 and [uv](https://docs.astral.sh/uv/) are needed. Then:
+
 ```bash
 uv sync
 uv run brackfast-gateway                        # in the brackfast-gateway folder (config.cfg there)
