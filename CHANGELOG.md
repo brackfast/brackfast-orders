@@ -4,6 +4,13 @@ What each version brings, for users. The build writes the section of the version
 `dist/brackfast-orders-<version>-changes.md`, next to the archive (for the website). Add a section `## X.Y.Z`
 before tagging `vX.Y.Z`; the newest comes first.
 
+## 0.6.1
+
+- **Linux: the mouse and the chart agree again.** On Linux Brackfast Orders now opens an ordinary window with the
+  system's frame (move, maximize and close it there; the gear stays in Brackfast's bar). Its own frameless window,
+  as on Windows, needs to know where it is on the screen, and Wayland desktops (GNOME, WSL) do not say: the
+  crosshair sat about a title bar's height away from the mouse. Windows is unchanged.
+
 ## 0.6.0
 
 - **The source code, ready to run:** Brackfast Orders now comes as its source code with its own Python, the same code

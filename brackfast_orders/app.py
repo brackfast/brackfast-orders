@@ -50,6 +50,10 @@ PLOT_PADDING = 3.0                                # pixels between a chart pane'
 BOTTOM_HEIGHT = 285                                # the Positions / Orders / Log tabs, by default (Settings: bottom_height)
 SPLITTER = 8                                       # the bar between chart and tabs that moves their border
 LEVEL_COLORS = {"warning": WARN, "error": RED}
+# Off Windows: one ordinary OS window with the system's frame, no multi-viewports. Brackfast's own frameless window
+# (Windows) needs the window's place on the screen for the mouse: Wayland compositors (GNOME, WSLg) place windows
+# themselves and do not report it, so the mouse was off by about a title bar's height (2026-11-30, WSLg).
+OS_WINDOW = sys.platform != "win32"
 LED_GREEN = imgui.ImVec4(0.22, 0.84, 0.36, 1.0)        # the top bar's gateway LED: ready
 LED_AMBER = imgui.ImVec4(1.00, 0.68, 0.10, 1.0)        # gateway connected, not ready (or its order updates down)
 LED_RED = imgui.ImVec4(0.95, 0.24, 0.24, 1.0)          # gateway not connected
@@ -126,11 +130,16 @@ class BrackfastApp:
 		set_app_id()                                 # before the first window: our own taskbar group
 		params = hello_imgui.RunnerParams()
 		params.app_window_params.window_title = f"{edition.name()} {__version__}"
-		params.app_window_params.hidden = True
-		# as large as the monitor's work area: imgui keeps a dialog (Settings) within the main viewport's size,
-		# 800 x 600 by default (the Lines tab scrolled)
-		params.app_window_params.window_geometry.full_screen_mode = hello_imgui.FullScreenMode.full_monitor_work_area
-		params.imgui_window_params.enable_viewports = True
+		if OS_WINDOW:                                # the OS window itself, framed by the system (OS_WINDOW)
+			params.app_window_params.window_geometry.size = (1500, 950)
+			params.app_window_params.restore_previous_geometry = True
+			params.imgui_window_params.enable_viewports = False
+		else:
+			params.app_window_params.hidden = True
+			# as large as the monitor's work area: imgui keeps a dialog (Settings) within the main viewport's size,
+			# 800 x 600 by default (the Lines tab scrolled)
+			params.app_window_params.window_geometry.full_screen_mode = hello_imgui.FullScreenMode.full_monitor_work_area
+			params.imgui_window_params.enable_viewports = True
 		params.imgui_window_params.default_imgui_window_type = hello_imgui.DefaultImGuiWindowType.no_default_window
 		params.imgui_window_params.show_menu_bar = False
 		params.imgui_window_params.show_status_bar = False
@@ -188,6 +197,11 @@ class BrackfastApp:
 		implot.get_style().plot_padding = imgui.ImVec2(PLOT_PADDING, PLOT_PADDING)    # around each chart pane
 
 	def gui(self) -> None:
+		if OS_WINDOW:                                # the whole OS window; the system moves and sizes it
+			vp = imgui.get_main_viewport()
+			imgui.set_next_window_pos(vp.work_pos, imgui.Cond_.always)
+			imgui.set_next_window_size(vp.work_size, imgui.Cond_.always)
+			self.place = None
 		imgui.set_next_window_pos(imgui.ImVec2(80, 60), imgui.Cond_.first_use_ever)
 		imgui.set_next_window_size(imgui.ImVec2(1000, 1000), imgui.Cond_.first_use_ever)
 		if self.place is not None:                   # maximize / restore: the window's new place this frame
@@ -201,7 +215,10 @@ class BrackfastApp:
 		wp, ws = imgui.get_window_pos(), imgui.get_window_size()
 		self.center = imgui.ImVec2(wp.x + ws.x / 2, wp.y + ws.y / 2)
 		set_window_icon(imgui.get_window_viewport())    # once per OS window: Brackfast's icon
-		clicked = None if self.fullscreen else title_bar(edition.name(), ("settings", "minimize", "maximize", "close"), maximized=self.maximized)
+		if OS_WINDOW:                                # the system's frame has the rest; our bar keeps the gear
+			clicked = title_bar(edition.name(), ("settings",), movable=False)
+		else:
+			clicked = None if self.fullscreen else title_bar(edition.name(), ("settings", "minimize", "maximize", "close"), maximized=self.maximized)
 		self._hotkeys(wp, ws)
 		if clicked == "close":
 			hello_imgui.get_runner_params().app_shall_exit = True

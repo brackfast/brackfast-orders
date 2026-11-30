@@ -29,10 +29,11 @@ _glfw_lib: Any = None
 
 
 def title_bar(title: str, buttons: tuple[str, ...] = ("info", "settings", "minimize", "maximize", "close"),
-		maximized: bool = False) -> str | None:
+		maximized: bool = False, movable: bool = True) -> str | None:
 	"""Draw the bar at the top of the current window (window padding 0); returns the button clicked
 	("info", "settings", "maximize", "close"; minimize is handled here). A double-click on the bar is "maximize"
-	too, as in Windows."""
+	too, as in Windows. ``movable`` False: dragging the bar does not move the window (an OS window with the system's
+	frame: the system moves it)."""
 	height = round(imgui.get_frame_height() * TITLE_HEIGHT)
 	button_w = round(height * 1.4)
 	pos = imgui.get_cursor_screen_pos()
@@ -48,7 +49,7 @@ def title_bar(title: str, buttons: tuple[str, ...] = ("info", "settings", "minim
 	imgui.set_cursor_screen_pos(pos)
 	imgui.invisible_button("##drag", imgui.ImVec2(max(1.0, width - len(buttons) * button_w), height))
 	double_clicked = imgui.is_item_hovered() and imgui.is_mouse_double_clicked(imgui.MouseButton_.left)
-	if imgui.is_item_active() and imgui.is_mouse_dragging(imgui.MouseButton_.left, 0.0) and not maximized:
+	if movable and imgui.is_item_active() and imgui.is_mouse_dragging(imgui.MouseButton_.left, 0.0) and not maximized:
 		delta = imgui.get_io().mouse_delta
 		wp = imgui.get_window_pos()
 		imgui.set_window_pos(imgui.ImVec2(wp.x + delta.x, wp.y + delta.y))
