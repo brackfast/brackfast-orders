@@ -30,7 +30,10 @@ uv run --no-project tools/build_dist.py --beta        # the beta's names: dist/b
 - **Checked 2026-11-30:** the Windows folder (`--dir --beta`) started with `brackfast-orders.cmd` (the window, the log,
   the connection), and from its own Python: imports, `built()`, `install_dir()`, the license file. "Update and restart"
   (`--update`) from that package to the zip signed as 9.9.9 on a local test server (`BRACKFAST_UPDATE_URL`): downloaded,
-  checked, unpacked, the folders swapped, the new one started from its .cmd. Not yet: the Linux archive on Linux.
+  checked, unpacked, the folders swapped, the new one started from its .cmd. The Linux archive of 0.6.0 in WSL (Ubuntu 22.04, glibc 2.35;
+  `wsl -d Ubuntu-22.04` on this PC): unpacked, its imports, `built()`, `install_dir()`, the license file, and
+  `./brackfast-orders` opened its window through WSLg and tried to connect. Not yet on Linux: an update, a session
+  against a gateway.
 - **Path length:** Windows allows 260 characters per path. The package's longest path is about 110 characters
   (imgui_bundle's examples are left out for that), and the update unpacks into `<folder>.new/<top>/`: a folder deeper
   than about 90 characters (a test folder in AppData\Local\Temp\claude\...) makes the update fail.
