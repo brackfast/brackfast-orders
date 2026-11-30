@@ -42,8 +42,8 @@ INDEX_URL = os.environ.get("BRACKFAST_UPDATE_URL") or "https://brackfast.io/down
 DOWNLOAD_PAGE = "https://brackfast.io/download.html"             # where the user downloads it
 PUBLIC_KEY = "f985f363aabcb864c4cb4b1a8a0eeec5a4cb2fe3f8ca074c2b4bf78481f2a2cd"   # ../company/tools/sign_release.py's key
 TIMEOUT = 10.0
-SYSTEM = "windows" if sys.platform == "win32" else f"{sys.platform}-{platform.machine().lower()}"   # as build_exe.py
-PROGRAM = "brackfast-orders.exe" if sys.platform == "win32" else "brackfast-orders"
+SYSTEM = "windows" if sys.platform == "win32" else f"{sys.platform}-{platform.machine().lower()}"   # as build_dist.py
+PROGRAM = "brackfast-orders.cmd" if sys.platform == "win32" else "brackfast-orders"     # the package's launcher
 
 log = logging.getLogger("brackfast_orders.updates")
 _VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?(?:\.dev(\d+))?")
@@ -112,13 +112,19 @@ def signed(entry: dict, public_key: str = PUBLIC_KEY) -> bool:
 
 
 def built() -> bool:
-	"""Running as the built program (Nuitka sets __compiled__ in its modules), not from the sources."""
-	return "__compiled__" in globals()
+	"""Running from the package (tools/build_dist.py writes brackfast_orders/_package.py into it), not from the
+	sources. Until 2026-11-30 the package was a Nuitka build."""
+	try:
+		from . import _package                    # noqa: F401  (only in the package)
+	except ImportError:
+		return False
+	return True
 
 
 def install_dir() -> Path:
-	"""The program's folder (brackfast-orders / brackfast-orders-beta, wherever it was unpacked)."""
-	return Path(sys.argv[0]).resolve().parent
+	"""The program's folder (brackfast-orders / brackfast-orders-beta, wherever it was unpacked): the package's Python
+	is its python/ folder (sys.prefix), the launcher next to it."""
+	return Path(sys.prefix).resolve().parent if built() else Path(sys.argv[0]).resolve().parent
 
 
 class UpdateCheck:

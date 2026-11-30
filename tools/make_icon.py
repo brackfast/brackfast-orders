@@ -2,7 +2,7 @@
 
 	uv run --no-project --with pillow tools/make_icon.py
 
--> assets/brackfast.ico (the exe's icon, tools/build_exe.py), assets/logo-256.png, and brackfast_orders/icon_data.py:
+-> assets/brackfast.ico (the icon file; the window's icon is icon_data.py), assets/logo-256.png, and brackfast_orders/icon_data.py:
 the window icon's pixels (RGBA, zlib + base64), so the running program needs neither an image file nor Pillow.
 Drawn 4x larger, then scaled down (smooth edges). Run again after changing the logo.
 """

@@ -1,7 +1,7 @@
 """What Settings -> About shows: version, copyright and the libraries Brackfast is built on, each
 with its author and license; and THIRD-PARTY-LICENSES.txt, the license texts their licenses ask to ship.
 
-The built program (tools/build_exe.py) has no package metadata: the build writes the file next to it
+The package (tools/build_dist.py) ships THIRD-PARTY-LICENSES.txt made from the metadata at build time: the build writes the file next to it
 (``python -m brackfast_orders.about > THIRD-PARTY-LICENSES.txt``) and the program reads it from there."""
 from __future__ import annotations
 
@@ -131,8 +131,6 @@ def _imgui_bundle_folder() -> str:
 LIBRARIES = [
 	Library("Python", "the Python Software Foundation", "PSF License Agreement", "https://www.python.org",
 		text="python"),
-	Library("Nuitka (runtime parts in the compiled program)", "Kay Hayen", "Apache License 2.0", "https://nuitka.net",
-		text="file:assets/fonts/Roboto/LICENSE.txt"),
 	Library("Dear ImGui", "Omar Cornut", "MIT License", "https://github.com/ocornut/imgui",
 		text="Copyright (c) 2014-2026 Omar Cornut\n\n" + MIT),
 	Library("ImPlot", "Evan Pezent", "MIT License", "https://github.com/epezent/implot",
@@ -195,18 +193,23 @@ def third_party_text() -> str:
 	return "".join(out)
 
 
+def _packaged_file() -> Path:
+	"""THIRD-PARTY-LICENSES.txt in the package's folder (next to its python/ folder; absent from the sources)."""
+	return Path(sys.prefix).resolve().parent / LICENSES_FILE
+
+
 def licenses_text() -> str:
-	"""The license texts: the file next to the built program, else made from the installed packages."""
-	path = Path(sys.argv[0]).resolve().parent / LICENSES_FILE
+	"""The license texts: the file in the package, else made from the installed packages."""
+	path = _packaged_file()
 	if path.is_file():
 		return path.read_text(encoding="utf-8", errors="replace")
 	return third_party_text()
 
 
 def licenses_path() -> Path:
-	"""THIRD-PARTY-LICENSES.txt to open: the file next to the built program; from the sources (none there) written to
-	the temp folder from the installed packages."""
-	path = Path(sys.argv[0]).resolve().parent / LICENSES_FILE
+	"""THIRD-PARTY-LICENSES.txt to open: the file in the package; from the sources (none there) written to the temp
+	folder from the installed packages."""
+	path = _packaged_file()
 	if path.is_file():
 		return path
 	import tempfile
@@ -227,7 +230,7 @@ def open_licenses() -> None:
 
 
 if __name__ == "__main__":
-	if "--beta" in sys.argv[1:]:                      # build_exe.py --beta: the file's title says Brackfast Beta
+	if "--beta" in sys.argv[1:]:                      # build_dist.py --beta: the file's title says the beta
 		from . import edition
 		edition.BETA = True
 	sys.stdout.reconfigure(encoding="utf-8")

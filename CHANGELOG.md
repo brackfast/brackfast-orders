@@ -6,6 +6,12 @@ before tagging `vX.Y.Z`; the newest comes first.
 
 ## Next
 
+- **The source code, ready to run:** Brackfast Orders now comes as its source code with its own Python, the same code
+  that is public on GitHub (source available under the FSL). Start it with `brackfast-orders.cmd` (Windows) or
+  `./brackfast-orders` (Linux). Coming from 0.5.0 or older: download this version once by hand; "Update and restart"
+  of those versions can not install it.
+- **Paper accounts only, in every version:** connected to a live account, Brackfast Orders shows nothing of it and
+  sends no orders. The license key for live trading (Settings, License) is gone.
 - **A bracket's orders stay in order:** while a bracket's entry still works, its entry can't be dragged past
   its stop loss or take profit, nor a leg past the entry (the broker refused such a move, and the line stayed where
   it was dropped). A move the broker refuses now puts the line back at once.

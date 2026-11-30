@@ -10,6 +10,7 @@ build/
 .venv-*/
 paper-reports/
 brackfast_orders/_version.py
-brackfast/_edition.py
+brackfast_orders/_edition.py
+brackfast_orders/_package.py
 
 marketing/video-18/raw-0.5.mkv

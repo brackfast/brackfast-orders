@@ -9,7 +9,7 @@ Nothing needs to be installed: everything Brackfast Orders needs is in this fold
 
 Formerly Brackfast: at its first start Brackfast Orders takes over Brackfast's settings,
 license and window layout. A shortcut or taskbar pin of brackfast.exe still starts the old
-program: make a new one for brackfast-orders.exe.
+program: make a new one for brackfast-orders.cmd.
 
 
 STARTING BRACKFAST
@@ -17,7 +17,7 @@ STARTING BRACKFAST
 
 1. Start the gateway and log in there.
 2. Start Brackfast Orders:
-   - Windows: double-click brackfast-orders.exe.
+   - Windows: double-click brackfast-orders.cmd.
    - Linux: run ./brackfast-orders in this folder.
 
 By default Brackfast Orders connects to the Brackfast Gateway's paper account on this computer. To connect
@@ -194,9 +194,9 @@ IF SOMETHING GOES WRONG
 
 The log is brackfast-orders.log in the settings folder above.
 
-Windows: Brackfast Orders has no console window. If it does not open at all, look at brackfast-orders.err.txt
-next to brackfast-orders.exe, and send that file along with any question. Linux: start it in a terminal
-and send what it prints.
+Windows: Brackfast Orders has no console window. If it does not open at all, open a command prompt in
+its folder, start python\python.exe -m brackfast_orders there, and send what it prints along with any
+question. Linux: start it in a terminal and send what it prints.
 
 If Windows blocks the program: right-click the zip, Properties, Unblock, before unpacking.
 

@@ -1,6 +1,6 @@
 """Nothing secret in the log: the license key and account numbers are taken out of every log line.
 
-The log (brackfast-orders.log, and brackfast-orders.err.txt next to the exe) is meant to be sent along with a question, so it
+The log (brackfast-orders.log) is meant to be sent along with a question, so it
 must not hold what identifies or unlocks an account. ``install`` puts the filter on the log handlers; the license
 key (``secret``) and every account number seen (``account``) are registered as they become known. Account numbers
 are shortened (PA3…X1Y), the key is replaced completely. The places that write them use ``mask_account`` too.

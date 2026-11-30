@@ -1,76 +1,52 @@
 # Building and releasing Brackfast Orders
 
-Brackfast Orders is distributed as a compiled program, never as source. One script builds it:
-`tools/build_exe.py`. It compiles Brackfast Orders, brackfast_gateway's protocol module and ibkrio to machine code
-with Nuitka. It then packs them, together with Python and all packages, into a folder that runs
-without installing anything.
-
-Nuitka builds only for the system it runs on. So the Windows version is built on Windows, and the
-Linux version on Linux (WSL on this PC).
+Brackfast Orders is distributed as its source code with its own Python, never compiled (until 2026-11-30 it was a
+Nuitka build): what runs is what is on GitHub. One script builds it, `tools/build_dist.py`, as the Brackfast
+Gateway's. Both archives are built on Windows; nothing needs a compiler.
 
 | | Windows | Linux |
 |---|---|---|
-| Built on | Windows | Linux / WSL |
-| Needs | uv, Visual Studio with C++ | uv, gcc, patchelf |
 | Result | `dist/brackfast-orders-<version>-<date>-windows.zip` | `dist/brackfast-orders-<version>-<date>-linux-x86_64.tar.xz` |
-| Program | `brackfast-orders.exe`, no console window | `brackfast-orders`, prints to its terminal |
-| Errors | `brackfast-orders.err.txt` next to the exe | in the terminal |
+| Start | `brackfast-orders.cmd` (pythonw: no console window) | `./brackfast-orders`, prints to its terminal |
 | Settings, log | `%APPDATA%\Brackfast Orders` | `~/.config/Brackfast Orders` |
 
-The sibling folder `../brackfast-gateway` must be next to the brackfast folder: the build takes the
-protocol module from it. ibkrio is part of Brackfast Orders (`ibkrio/`), pardus is not needed.
-
-## Windows
+The sibling folder `../brackfast-gateway` must be next to this one: the build copies the gateway's protocol modules
+(`protocol.py`, `search.py`, its LICENSE) from it. ibkrio is part of Brackfast Orders (`ibkrio/`).
 
 ```bash
-uv run --no-project tools/build_exe.py           # the zip to pass on
-uv run --no-project tools/build_exe.py --dir     # dist/brackfast-orders-windows as a folder, to try it out
+uv run --no-project tools/build_dist.py               # Windows and Linux
+uv run --no-project tools/build_dist.py --windows     # one of them (--linux)
+uv run --no-project tools/build_dist.py --dir         # Windows as the folder dist/brackfast-orders, to try it
+uv run --no-project tools/build_dist.py --beta        # the beta's names: dist/brackfast-orders-beta-<version>-...
 ```
 
-- **Build time:** the first build takes about 10 minutes. Later builds are quicker, because
-  `dist/build-windows` keeps Nuitka's work.
-- **Size:** the program folder is about 120 MB.
-- **No sources:** the script stops if any of our source files ended up in the build.
+- **What is in it:** `brackfast_orders/` and `ibkrio/` as source, `python/` (python-build-standalone 3.13, as uv's, checked
+  against a pinned SHA-256) with the locked packages from `uv.lock` (wheels for the target platform; imgui_bundle's demos
+  left out), the launcher, `LICENSE.md`, `README.txt`, `THIRD-PARTY-LICENSES.txt`. About 130 MB unpacked.
+- **Only in the archive:** `brackfast_orders/_package.py` (`updates.built()`: "Update and restart" works in the package,
+  not from the sources) and, with `--beta`, `brackfast_orders/_edition.py`. Both are gitignored.
+- **The Python and the wheels** are downloaded once into `build/cache`.
+- **Close Brackfast Orders** started from `.venv` before building: the build reinstalls the package there for its version.
+- **Checked 2026-11-30:** the Windows folder (`--dir --beta`) started with `brackfast-orders.cmd` (the window, the log,
+  the connection), and from its own Python: imports, `built()`, `install_dir()`, the license file. "Update and restart"
+  (`--update`) from that package to the zip signed as 9.9.9 on a local test server (`BRACKFAST_UPDATE_URL`): downloaded,
+  checked, unpacked, the folders swapped, the new one started from its .cmd. Not yet: the Linux archive on Linux.
+- **Path length:** Windows allows 260 characters per path. The package's longest path is about 110 characters
+  (imgui_bundle's examples are left out for that), and the update unpacks into `<folder>.new/<top>/`: a folder deeper
+  than about 90 characters (a test folder in AppData\Local\Temp\claude\...) makes the update fail.
 
 ### Beta (paper accounts only)
 
-```bash
-uv run --no-project tools/build_exe.py --beta    # dist/brackfast-orders-beta-<version>-<date>-windows.zip
-```
+Every build is paper only (`brackfast_orders/edition.py`). `--beta` only names it: the title bar says "Brackfast Orders
+Beta", the folder and archive are `brackfast-orders-beta` (unpacked next to the full program, not over it), README.txt
+starts with a note, the changes file is `brackfast-orders-beta-<version>-changes.md`, and its update check looks for the
+beta's archives. From the sources: `uv run python -m brackfast_orders --beta`.
 
-- **What it is:** Brackfast Orders that refuses live accounts. On a gateway logged in to a live account it shows nothing
-  of the account and sends no command; the chart says why. Paper works as in the full program; no license key.
-- **How:** the build writes `brackfast_orders/_edition.py` (`BETA = True`, not in git) for the compile and removes it
-  afterwards (`brackfast_orders/edition.py`). The compiled program has it built in: there is no option that turns it off.
-- **Names:** the title bar and the exe's product name say "Brackfast Orders Beta", the folder and archive are
-  `brackfast-orders-beta` (unpacked next to the full program, not over it), README.txt starts with a note. Its changes file is `brackfast-orders-beta-<version>-changes.md` ("Brackfast Orders Beta").
-- **From the sources:** `uv run python -m brackfast_orders --beta` runs the same.
+### The betas built with Nuitka (0.5.0 and older)
 
-## Linux (WSL)
-
-Once, in the Ubuntu or Debian terminal:
-
-```bash
-sudo apt update && sudo apt install -y gcc patchelf libgl1
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-Then build from the same folder Windows uses:
-
-```bash
-cd /mnt/c/Users/joach/Documents/brackfast-orders
-uv run --no-project tools/build_exe.py
-```
-
-- **Separate environment:** on Linux the packages go into `.venv-linux-x86_64`, so Windows'
-  `.venv` stays untouched.
-- **Try it:** `--dir` builds a folder, then `./dist/brackfast-orders-linux-x86_64/brackfast-orders` opens the window on the
-  Windows desktop.
-- **Which systems it runs on:** the program runs on Linux systems with the same or a newer glibc
-  than the build system. Build on an older distribution (Ubuntu 22.04 or Debian 12) to reach more
-  systems.
-- **Size:** about 36 MB to download as `.tar.xz`, 170 MB unpacked. The libraries are not stripped:
-  `strip` breaks the ones Nuitka has patched.
+Their updater expects `brackfast-orders-beta/brackfast-orders.exe` in the archive and starts it after the update: it
+refuses the source package ("the archive has no ..."), so they show the failure and the download page. Their users
+download the new version once by hand; from then on the update works again.
 
 ## What users get
 
@@ -125,7 +101,7 @@ it, while Windows' file properties show only `0.2.0`.
    git push origin main v0.2.0
    ```
 3. **Check:** `uv run brackfast --help` shows `Brackfast Orders 0.2.0`.
-4. **Build:** build on Windows and in WSL from the same commit.
+4. **Build:** `uv run --no-project tools/build_dist.py --beta` (both systems, on Windows).
 5. **Pass on:** the two archives in `dist/`, for example on the website (below).
 
 Or ask Claude to "release 0.2.0", and it does steps 1–4.

@@ -4,8 +4,8 @@ Brackfast Orders trades on paper accounts (and the Brackfast Gateway's simulated
 account, ``Session`` shows nothing of it and sends no command. There is no switch for it. Live trading comes with a
 later version.
 
-``BETA`` only names the program and its release channel: a beta build (``tools/build_exe.py --beta``) has
-``brackfast_orders/_edition.py`` with ``BETA = True`` compiled in (the build writes it and removes it again; not in
+``BETA`` only names the program and its release channel: a beta build (``tools/build_dist.py --beta``) has
+``brackfast_orders/_edition.py`` with ``BETA = True`` in the archive (the build writes it there; not in
 git); from the sources, ``--beta`` does the same. Its title says "Beta" and its updates are the
 ``brackfast-orders-beta-...`` archives (updates.py).
 """
