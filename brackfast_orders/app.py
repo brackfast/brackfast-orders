@@ -197,13 +197,14 @@ class BrackfastApp:
 		implot.get_style().plot_padding = imgui.ImVec2(PLOT_PADDING, PLOT_PADDING)    # around each chart pane
 
 	def gui(self) -> None:
-		if OS_WINDOW:                                # the whole OS window; the system moves and sizes it
-			vp = imgui.get_main_viewport()
-			imgui.set_next_window_pos(vp.work_pos, imgui.Cond_.always)
+		if OS_WINDOW:                                # the whole OS window; the system moves and sizes it. Alone: a later
+			vp = imgui.get_main_viewport()           # set_next_window_* replaces these (the first_use_ever below did,
+			imgui.set_next_window_pos(vp.work_pos, imgui.Cond_.always)    # and the .ini's old place won)
 			imgui.set_next_window_size(vp.work_size, imgui.Cond_.always)
 			self.place = None
-		imgui.set_next_window_pos(imgui.ImVec2(80, 60), imgui.Cond_.first_use_ever)
-		imgui.set_next_window_size(imgui.ImVec2(1000, 1000), imgui.Cond_.first_use_ever)
+		else:
+			imgui.set_next_window_pos(imgui.ImVec2(80, 60), imgui.Cond_.first_use_ever)
+			imgui.set_next_window_size(imgui.ImVec2(1000, 1000), imgui.Cond_.first_use_ever)
 		if self.place is not None:                   # maximize / restore: the window's new place this frame
 			imgui.set_next_window_pos(self.place[0], imgui.Cond_.always)
 			imgui.set_next_window_size(self.place[1], imgui.Cond_.always)

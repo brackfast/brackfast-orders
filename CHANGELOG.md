@@ -4,6 +4,11 @@ What each version brings, for users. The build writes the section of the version
 `dist/brackfast-orders-<version>-changes.md`, next to the archive (for the website). Add a section `## X.Y.Z`
 before tagging `vX.Y.Z`; the newest comes first.
 
+## 0.6.2
+
+- **Linux: the window fills its frame.** 0.6.1 could sit smaller and off-center inside a black system window, where
+  it could not be moved, when an earlier version had left its window's place behind. It now always fills the window.
+
 ## 0.6.1
 
 - **Linux: the mouse and the chart agree again.** On Linux Brackfast Orders now opens an ordinary window with the
