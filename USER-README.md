@@ -17,7 +17,10 @@ STARTING BRACKFAST
 
 1. Start the gateway and log in there.
 2. Start Brackfast Orders:
-   - Windows: double-click brackfast-orders.cmd.
+   - Windows: double-click brackfast-orders.cmd. The first time, Windows asks whether to run it
+     ("The publisher could not be verified"): the file is a short script, and Windows cannot sign
+     scripts. Open it in Notepad to see what it starts, then click Run; untick "Always ask" to not
+     be asked again.
    - Linux: run ./brackfast-orders in this folder.
 
 By default Brackfast Orders connects to the Brackfast Gateway's paper account on this computer. To connect
