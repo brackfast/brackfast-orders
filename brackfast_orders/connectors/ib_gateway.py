@@ -66,6 +66,12 @@ def history_at_once(port: int) -> int:
 	return 1 if port in TWS_PORTS else HISTORY_AT_ONCE
 
 
+CACHE_SOURCE = "ib"                             # the bar cache's file for IB's history (ib.sqlite)
+CACHE_SETTLE = timedelta(minutes=30)            # bars newer than this (and the cache's own 15 min) are always asked from
+                                                # IB: an account without live data has its history later too
+CACHE_ALIGNED = timedelta(minutes=30)           # IB's bars up to this length start at multiples of it (UTC)
+
+
 def _now() -> datetime:
 	return datetime.now(timezone.utc)
 
@@ -103,8 +109,11 @@ class IBGatewayConnector(Connector):
 	kind = "ib-gateway"
 
 	def __init__(self, host: str = "127.0.0.1", port: int = 4002, client_id: int = 31, *, refresh: float = 5.0,
-			quote_interval: float = 0.1) -> None:
+			quote_interval: float = 0.1, bar_cache: Any = True) -> None:
 		super().__init__(f"{host}:{port}")
+		# history kept on disk (the gateway's BarCache, in its folder, file "ib"): IB is asked only for what is
+		# missing. True: that one, made at the first request; None / False: none; or a BarCache
+		self.bar_cache = bar_cache
 		self.config = IBKRConfig(path=Path(), host=host, port=port, client_id=client_id,
 			market_data_type=MARKET_DATA_TYPES["delayed"])
 		self.client = "brackfast-orders"
@@ -165,6 +174,8 @@ class IBGatewayConnector(Connector):
 		for task in loops:
 			task.cancel()
 		await ibkr.close()
+		if self.bar_cache not in (None, False, True):
+			self.bar_cache.close()
 
 	async def stop(self) -> None:
 		self._closing.set()
@@ -498,14 +509,63 @@ class IBGatewayConnector(Connector):
 		else:
 			start = cmd.start or end - (max(step * cmd.limit * 3, timedelta(days=5)) if step < timedelta(days=1)
 				else step * cmd.limit * 1.6 + timedelta(days=7))
+		failed: list[Exception] = []
+
+		async def ask(lo: datetime, hi: datetime, n: int) -> list[BarData]:
+			try:
+				out = await self.ibkr.data.get_stock_bars(BarsParams(symbols=[symbol], timeframe=TIMEFRAMES[cmd.timeframe],
+					start=lo, end=hi, limit=n, feed=None))
+			except Exception as exc:
+				failed.append(exc)
+				raise
+			rows = [BarData(b.timestamp, b.open, b.high, b.low, b.close, b.volume) for b in out.get(symbol, ())]
+			rows.reverse()
+			return rows[:n]
+
+		async def fetch(lo: datetime, hi: datetime, n: int) -> list[BarData]:
+			"""IB's newest ``n`` bars with lo <= ts <= hi, newest first; fewer: there are no more. The cache keeps
+			"no more" for good, and IB may answer with less than it has (daily bars: ibkrio goes on from the oldest
+			that came), so fewer intraday bars than asked are believed only once a request for the time before
+			the oldest one came back empty."""
+			rows = await ask(lo, hi, n)
+			while rows and len(rows) < n and step < timedelta(days=1):
+				below = rows[-1].ts - timedelta(seconds=1)
+				more = await ask(lo, below, n - len(rows)) if below > lo else []
+				if not more:
+					break
+				rows += more
+			return rows
+
 		try:
-			out = await self.ibkr.data.get_stock_bars(BarsParams(symbols=[symbol], timeframe=TIMEFRAMES[cmd.timeframe],
-				start=start, end=end, limit=cmd.limit, feed=None))
+			cache = self._bar_cache()
+			if cache is None:
+				rows = await fetch(start, end, cmd.limit)
+			else:
+				try:
+					rows = await cache.get(CACHE_SOURCE, symbol, cmd.timeframe, step, start, end, cmd.limit, fetch,
+						aligned=step <= CACHE_ALIGNED)
+				except Exception as exc:
+					if failed:                           # IB's own error: not asked a second time
+						raise
+					log.warning("bar cache: %s; asking IB", exc)     # the cache must never cost a chart its bars
+					rows = await fetch(start, end, cmd.limit)
 		except Exception as exc:
 			return Bars(request_id=cmd.request_id, symbol=symbol, timeframe=cmd.timeframe, bars=[], text=str(exc))
-		rows = [BarData(b.timestamp, b.open, b.high, b.low, b.close, b.volume) for b in out.get(symbol, ())]
+		rows.reverse()
 		return Bars(request_id=cmd.request_id, symbol=symbol, timeframe=cmd.timeframe, bars=rows[-cmd.limit:],
 			name=await self._name(symbol))
+
+	def _bar_cache(self) -> Any:
+		"""The bar cache, made at the first history request (None: none, or it cannot be made)."""
+		if self.bar_cache is True:
+			try:
+				from brackfast_gateway.barcache import BarCache, folder
+				self.bar_cache = BarCache(folder(), clock=lambda: _now() - CACHE_SETTLE, log=log)
+				log.info("bar cache: %s", self.bar_cache.file(CACHE_SOURCE))
+			except Exception as exc:
+				log.warning("no bar cache: %s", exc)
+				self.bar_cache = None
+		return self.bar_cache or None
 
 	async def _search_loop(self) -> None:
 		"""The symbol searches, one at a time and SEARCH_GAP apart (IB's limit): a query sent while waiting replaces

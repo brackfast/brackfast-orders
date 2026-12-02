@@ -193,3 +193,150 @@ def test_history_requests_at_once_by_port():
 	conn = IBGatewayConnector(port=4002)
 	assert IBKR(conn.config, history_at_once=history_at_once(conn.config.port)).data.max_concurrent == HISTORY_AT_ONCE
 	assert IBKR(conn.config).data.max_concurrent == 1
+
+
+class _FakeData:
+	"""ibkrio's get_stock_bars over made-up 5m bars: the newest ``limit`` within start .. end, oldest first."""
+	def __init__(self, bars):
+		self.bars, self.asked, self.error = bars, [], None
+
+	async def get_stock_bars(self, params, **_kw):
+		self.asked.append((params.start, params.end, params.limit))
+		if self.error:
+			raise self.error
+		rows = [b for b in self.bars if params.start <= b.timestamp <= params.end]
+		return {params.symbols[0]: rows[-params.limit:]}
+
+
+def _history_connector(tmp_path, bar_cache="here"):
+	from datetime import timedelta
+	from brackfast_gateway.barcache import BarCache
+	from brackfast_orders.connectors import ib_gateway
+	now = ib_gateway._now().replace(second=0, microsecond=0)
+	now -= timedelta(minutes=now.minute % 5)
+	bars = [SimpleNamespace(timestamp=now - timedelta(minutes=5 * i), open=100.0 + i, high=101.0 + i, low=99.0 + i,
+		close=100.5 + i, volume=1000.0) for i in range(3000, -1, -1)]
+	cache = BarCache(tmp_path, clock=lambda: ib_gateway._now() - ib_gateway.CACHE_SETTLE) if bar_cache == "here" else bar_cache
+	conn = IBGatewayConnector(bar_cache=cache)
+	data = _FakeData(bars)
+	conn.ibkr = SimpleNamespace(client=SimpleNamespace(client_id=31), data=data)
+
+	async def name(_symbol):
+		return "Test Inc"
+	conn._name = name
+	return conn, data, bars
+
+
+async def test_history_comes_from_the_bar_cache_the_second_time(tmp_path):
+	from datetime import timedelta
+	from brackfast_gateway.protocol import GetBars
+	conn, data, bars = _history_connector(tmp_path)
+	first = await conn._bars(GetBars(request_id=1, symbol="spy", timeframe="5m", limit=500))
+	assert [b.ts for b in first.bars] == [b.timestamp for b in bars[-500:]] and first.name == "Test Inc"
+	assert len(data.asked) == 1
+	# an older page: asked once, then from the file, the same bars
+	end = first.bars[0].ts - timedelta(seconds=1)
+	older = await conn._bars(GetBars(request_id=2, symbol="SPY", timeframe="5m", limit=1500, end=end))
+	asked = len(data.asked)
+	again = await conn._bars(GetBars(request_id=3, symbol="SPY", timeframe="5m", limit=1500, end=end))
+	assert len(older.bars) == 1500 and older.bars[-1].ts < first.bars[0].ts
+	assert again.bars == older.bars and len(data.asked) == asked
+	# the first page again: IB is asked only for the newest bars, not kept yet (the last 45 minutes and the bar forming)
+	data.asked.clear()
+	newest = await conn._bars(GetBars(request_id=4, symbol="SPY", timeframe="5m", limit=500))
+	assert newest.bars == first.bars and len(data.asked) == 1
+	lo, hi, _n = data.asked[0]
+	assert hi - lo < timedelta(hours=2)
+	conn.bar_cache.close()
+
+
+async def test_history_errors_and_a_broken_cache(tmp_path):
+	from brackfast_gateway.barcache import BarCache
+	from brackfast_gateway.protocol import GetBars
+	# IB's own error: its text, and IB is not asked a second time
+	conn, data, bars = _history_connector(tmp_path)
+	data.error = RuntimeError("No market data permissions")
+	out = await conn._bars(GetBars(request_id=1, symbol="SPY", timeframe="5m", limit=500))
+	assert out.bars == [] and "permissions" in out.text and len(data.asked) == 1
+	conn.bar_cache.close()
+	# a cache that cannot be used (its folder is a file): the bars come from IB all the same
+	blocked = tmp_path / "file"
+	blocked.write_text("x")
+	conn, data, bars = _history_connector(tmp_path, BarCache(blocked))
+	out = await conn._bars(GetBars(request_id=2, symbol="SPY", timeframe="5m", limit=500))
+	assert len(out.bars) == 500 and not out.text
+	# no cache at all
+	conn, data, bars = _history_connector(tmp_path, None)
+	out = await conn._bars(GetBars(request_id=3, symbol="SPY", timeframe="5m", limit=500))
+	assert len(out.bars) == 500 and len(data.asked) == 1
+
+
+async def test_no_history_request_before_1980():
+	"""IB answers a request ending before 1980 with an error ("Invalid end time"): none is sent, there are no bars."""
+	from ibkrio.market_data import MarketDataClient
+	from ibkrio.models import BarsParams
+
+	class Contracts:
+		async def contract(self, symbol):
+			return SimpleNamespace(sec_type="STK")
+	data = MarketDataClient(None, Contracts())
+	asked = []
+
+	async def history(contract, end, span, size, what, rth):
+		asked.append((end, span))
+		return SimpleNamespace(bars=[])
+	data._history = history
+	early = BarsParams(symbols=["MMM"], timeframe="1Day", start=datetime(1973, 1, 1, tzinfo=timezone.utc),
+		end=datetime(1979, 6, 1, tzinfo=timezone.utc), limit=1500, feed=None)
+	assert await data.get_stock_bars(early) == {"MMM": []} and asked == []
+	across = BarsParams(symbols=["MMM"], timeframe="1Day", start=datetime(1973, 1, 1, tzinfo=timezone.utc),
+		end=datetime(1983, 6, 1, tzinfo=timezone.utc), limit=1500, feed=None)
+	await data.get_stock_bars(across)
+	assert asked and all(end - span >= datetime(1980, 1, 1, tzinfo=timezone.utc) for end, span in asked)
+
+
+async def test_daily_pages_go_on_from_the_oldest_bar_that_came():
+	"""IB gives no daily bars across 1996-12-10 in one request: the bars before it are asked from there, no hole."""
+	from datetime import timedelta
+	from ibkrio.market_data import MarketDataClient
+	from ibkrio.models import BarsParams
+
+	class Contracts:
+		async def contract(self, symbol):
+			return SimpleNamespace(sec_type="STK")
+	wall = datetime(1996, 12, 10, 5, tzinfo=timezone.utc)      # (the day's bar: New York's midnight)
+	days = [datetime(1990, 1, 1, 5, tzinfo=timezone.utc) + timedelta(days=i) for i in range(4000)]
+	data = MarketDataClient(None, Contracts())
+	asked = []
+
+	async def history(contract, end, span, size, what, rth):
+		asked.append(end)
+		lo = max(end - span, wall) if end > wall else end - span      # nothing across the wall
+		return SimpleNamespace(bars=[SimpleNamespace(date=d.strftime("%Y%m%d"), open=1.0, high=2.0, low=0.5, close=1.5,
+			volume=10, count=1, wap=1.2) for d in days if lo <= d <= end])
+	data._history = history
+	start, end = datetime(1994, 6, 1, tzinfo=timezone.utc), datetime(2000, 6, 1, tzinfo=timezone.utc)
+	out = (await data.get_stock_bars(BarsParams(symbols=["MMM"], timeframe="1Day", start=start, end=end, feed=None)))["MMM"]
+	got = [b.timestamp.date() for b in out]
+	assert len(asked) >= 2 and len(got) == len(set(got))
+	assert got == [d.date() for d in days if start <= d <= end]
+
+
+async def test_fewer_intraday_bars_are_checked_before_the_cache_keeps_them(tmp_path):
+	"""IB answering with less than it has: the time before the oldest bar is asked too, the cache has no hole."""
+	from brackfast_gateway.protocol import GetBars
+	conn, data, bars = _history_connector(tmp_path)
+	inner = data.get_stock_bars
+	wall = bars[-200].timestamp
+
+	async def short(params, **kw):
+		out = await inner(params, **kw)
+		if params.end > wall:                            # nothing across the wall in one answer
+			out = {s: [b for b in rows if b.timestamp >= wall] for s, rows in out.items()}
+		return out
+	data.get_stock_bars = short
+	first = await conn._bars(GetBars(request_id=1, symbol="SPY", timeframe="5m", limit=500))
+	assert [b.ts for b in first.bars] == [b.timestamp for b in bars[-500:]] and len(data.asked) == 2
+	again = await conn._bars(GetBars(request_id=2, symbol="SPY", timeframe="5m", limit=500))
+	assert again.bars == first.bars
+	conn.bar_cache.close()

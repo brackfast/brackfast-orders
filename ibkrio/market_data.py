@@ -62,6 +62,10 @@ def bar_from_ib(bar, unit: str) -> BarData:
 		vwap=bar.wap if bar.wap > 0 else None)
 
 
+# IB has no bars before 1980 and answers a request ending before it with error 162 "Invalid end time" (2026-12-02:
+# an end of 1980-01-10 gave no bars, 1979-06-01 the error)
+FIRST_HISTORY = datetime(1980, 1, 1, tzinfo=timezone.utc)
+
 NEWS_PAGE = 300                  # reqHistoricalNews' totalResults at most
 _META = re.compile(r"^\{[^}]*\}")      # a headline's metadata in front: "{A:800015:L:en}"
 
@@ -193,7 +197,9 @@ class MarketDataClient:
 		what = "ADJUSTED_LAST" if adjusted else "AGGTRADES" if contract.sec_type == "CRYPTO" else "TRADES"
 		now = datetime.now(timezone.utc)
 		end = min(params.end or now, now)
-		start = params.start or end - timedelta(seconds=_SECONDS[unit] * n * 1000)
+		start = max(params.start or end - timedelta(seconds=_SECONDS[unit] * n * 1000), FIRST_HISTORY)
+		if end <= start:                                 # all of it before IB's first bars
+			return []
 		chunk = timedelta(days=_CHUNK_DAYS[unit] * max(1, n if unit in ("sec", "min") else 1))
 		if adjusted:
 			# ADJUSTED_LAST only up to now: one request over the whole span
@@ -214,14 +220,25 @@ class MarketDataClient:
 				bars.setdefault(b.timestamp, b)
 			if adjusted or (max_pages is not None and pages >= max_pages):
 				break
+			# the newest ``limit`` bars are all there (pages come newest first): no older page is needed
+			if params.limit is not None and sum(1 for ts in bars if start <= ts <= end) >= params.limit:
+				break
 			# weekends / holidays give empty pages; several in a row: no older data (before the IPO)
 			empty = 0 if got else empty + 1
 			if empty >= 3:
 				break
+			before = cursor
 			cursor -= span
 			first = min((b.timestamp for b in got), default=None)
-			if first is not None and first < cursor:  # IB counts trading days: it may reach further back
+			# IB counts trading days: it may reach further back. And a request for daily bars may end early: IB gives
+			# none across 1996-12-10 in one request (2026-12-02: 7 years up to 2001 came back as 4, 60 years as 30,
+			# the bars before it only with a request ending there), so the next page goes on from the oldest bar that
+			# came, not from where the span began (that left a hole of 2.5 years)
+			# (a second before it, as a chart's older page asks: that is the request seen to bring them)
+			if first is not None and first < cursor:
 				cursor = first
+			elif first is not None and unit in ("day", "week", "month") and first < before:
+				cursor = first - timedelta(seconds=1)
 		out = [b for b in bars.values() if start <= b.timestamp <= end]
 		out.sort(key=lambda b: b.timestamp, reverse=params.sort == "desc")
 		if params.limit is not None:
