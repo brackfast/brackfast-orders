@@ -19,7 +19,7 @@ from .errors import IBKRError
 from .models.base import dec
 from .models.ib import (
 	AccountDownloadEnd, AccountSummaryEnd, AccountSummaryValue, CompletedOrder, CompletedOrdersEnd,
-	ContractDetails, IBOrder, OpenOrder, OpenOrderEnd, PortfolioValue, PositionEnd, PositionMsg,
+	ContractDetails, IBOrder, OpenOrder, OpenOrderEnd, PnL, PortfolioValue, PositionEnd, PositionMsg,
 )
 from .models.trading import (
 	Account, Asset, CalendarDay, Clock, GetOrdersParams, MultiStatusResult, Order, OrderRequest, OrderType,
@@ -41,6 +41,8 @@ SUMMARY_TAGS = (
 DUPLICATE_TRIES = 4               # an order placed again with new ids at most this often after IB's 103 (duplicate id)
 DUPLICATE_SKIP = 10               # ids skipped before it is placed again
 CALENDAR_SYMBOL = "SPY"           # its trading / liquid hours give the clock and the calendar
+PNL_SETTLE = 2.0                  # s: reqPnL's first answer, when 0.0, counts only alone this long (IB paper: 0.0,
+                                  #   the real value a second later)
 
 
 class TradingClient:
@@ -53,6 +55,10 @@ class TradingClient:
 		self._log = logging.getLogger(f"ibkrio.{self.log_name}")
 		self._portfolio: dict[int, PortfolioValue] = {}      # con id -> latest portfolio value
 		self._portfolio_ready: asyncio.Future | None = None
+		self._pnl_req: int | None = None                    # reqPnL's subscription (None: not asked on this connection)
+		self._pnl: PnL | None = None
+		self._pnl_count = 0
+		self._pnl_first = 0.0                                # (loop time) its first answer
 		client.add_listener(self._on_message)
 
 	def _on_message(self, msg) -> None:
@@ -66,6 +72,9 @@ class TradingClient:
 		elif cls.__name__ == "StreamDisconnected":
 			self._portfolio_ready = None
 			self._portfolio.clear()
+			if self._pnl_req is not None:
+				self._client.unsubscribe(self._pnl_req)
+			self._pnl_req, self._pnl, self._pnl_count = None, None, 0
 
 	@property
 	def account_id(self) -> str:
@@ -73,7 +82,39 @@ class TradingClient:
 
 	# -- account ---------------------------------------------------------------
 
+	def daily_pnl(self) -> float | None:
+		"""Today's profit / loss of the account (reqPnL, subscribed on the first call per connection): None until IB's
+		answer settled. A first answer of 0.0 alone counts only after PNL_SETTLE (IB paper sent 0.0 first once, the
+		real value a second later); any other at once (IB answers in 0.6 s and again only when it changes)."""
+		client = self._client
+		if self._pnl_req is None and client.is_ready and client.account:
+			self._pnl_req = req = client.next_req_id()
+			client.subscribe(req, self._on_pnl)
+			client.send(Out.REQ_PNL, req, client.account, "")
+		p = self._pnl
+		if p is None or (self._pnl_count < 2 and not p.daily
+				and asyncio.get_running_loop().time() - self._pnl_first < PNL_SETTLE):
+			return None
+		return p.daily
+
+	async def wait_daily_pnl(self, timeout: float = 5.0) -> float | None:
+		"""daily_pnl once settled (subscribing first if needed), None when not within ``timeout`` seconds."""
+		loop = asyncio.get_running_loop()
+		until = loop.time() + timeout
+		while (daily := self.daily_pnl()) is None and loop.time() < until:
+			await asyncio.sleep(0.1)
+		return daily
+
+	def _on_pnl(self, msg) -> None:
+		if type(msg) is not PnL:
+			return
+		if self._pnl_count == 0:
+			self._pnl_first = asyncio.get_running_loop().time()
+		self._pnl, self._pnl_count = msg, self._pnl_count + 1
+
 	async def get_account(self) -> Account:
+		"""``last_equity``: IB's PreviousDayEquityWithLoanValue where it sends one (IB paper sends none, neither in the
+		summary nor in the account updates, 2026-12-02), else equity - today's P&L (daily_pnl), else None."""
 		client = self._client
 
 		req: list[int] = []
@@ -98,9 +139,13 @@ class TradingClient:
 			except ArithmeticError:
 				return None
 
+		equity, last_equity = d("NetLiquidation"), d("PreviousDayEquityWithLoanValue")
+		daily = self.daily_pnl()
+		if last_equity is None and equity is not None and daily is not None:
+			last_equity = equity - Decimal(str(daily))
 		return Account(
 			id=account, account_number=account, status="ACTIVE", currency=currency or "USD",
-			cash=d("TotalCashValue"), equity=d("NetLiquidation"), last_equity=d("PreviousDayEquityWithLoanValue"),
+			cash=d("TotalCashValue"), equity=equity, last_equity=last_equity,
 			portfolio_value=d("NetLiquidation"), buying_power=d("BuyingPower"), regt_buying_power=d("BuyingPower"),
 			daytrading_buying_power=d("BuyingPower"), non_marginable_buying_power=d("AvailableFunds"),
 			long_market_value=None, short_market_value=None, initial_margin=d("InitMarginReq"),

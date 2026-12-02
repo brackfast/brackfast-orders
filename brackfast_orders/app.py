@@ -215,6 +215,7 @@ class BrackfastApp:
 		imgui.pop_style_var()
 		wp, ws = imgui.get_window_pos(), imgui.get_window_size()
 		self.center = imgui.ImVec2(wp.x + ws.x / 2, wp.y + ws.y / 2)
+		self.panel.center = self.center
 		set_window_icon(imgui.get_window_viewport())    # once per OS window: Brackfast's icon
 		if OS_WINDOW:                                # the system's frame has the rest; our bar keeps the gear
 			clicked = title_bar(edition.name(), ("settings",), movable=False)

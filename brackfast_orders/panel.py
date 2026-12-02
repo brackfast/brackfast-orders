@@ -135,6 +135,7 @@ class BracketPanel:
 		self._offset_text: str | None = None             # the offset field while it is typed in
 		self._split: SplitJob | None = None              # a Split Bracket under way
 		self.partial = None                              # Cancel Partial's PartialWatch (the app's)
+		self.center: imgui.ImVec2 | None = None          # Brackfast Orders' window's center (the app's): Confirm opens there
 
 	def draw(self) -> None:
 		s, chart = self.settings, self.chart
@@ -634,6 +635,10 @@ class BracketPanel:
 				.rstrip())
 
 	def _confirm_popup(self) -> None:
+		# at the window's center, as the app's dialogs: without a place imgui put it at the left (2026-12-02,
+		# Flatten Account), going by the hidden main OS window
+		if self.center is not None:
+			imgui.set_next_window_pos(self.center, imgui.Cond_.appearing, imgui.ImVec2(0.5, 0.5))
 		in_this_window()
 		if begin_dialog("Confirm##orders", imgui.WindowFlags_.always_auto_resize):
 			if clicked_outside():                    # as Cancel

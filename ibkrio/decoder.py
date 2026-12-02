@@ -18,7 +18,7 @@ from .models.ib import (
 	HistoricalData, HistoricalDataUpdate, HistoricalNews, HistoricalNewsEnd, HistoricalTick, HistoricalTickBidAsk,
 	HistoricalTickLast, HistoricalTicks, IBOrder, ManagedAccounts, MarketDataType, NewsProvider, NewsProviders,
 	NextValidId, OpenOrder, OpenOrderEnd,
-	OrderBound, OrderState, OrderStatusMsg, PortfolioValue, PositionEnd, PositionMsg, RealTimeBar,
+	OrderBound, OrderState, OrderStatusMsg, PnL, PortfolioValue, PositionEnd, PositionMsg, RealTimeBar,
 	SymbolSample, SymbolSamples, TickByTickBidAsk, TickByTickLast, TickByTickMidPoint, TickGeneric,
 	TickPrice, TickReqParams, TickSize, TickSnapshotEnd, TickString,
 )
@@ -78,6 +78,7 @@ class Decoder:
 			In.SYMBOL_SAMPLES: self._symbol_samples,
 			In.TICK_REQ_PARAMS: lambda f: TickReqParams(f.int(), f.float(), f.str(), f.int()),
 			In.HEAD_TIMESTAMP: lambda f: HeadTimestamp(f.int(), f.str()),
+			In.PNL: lambda f: PnL(f.int(), f.opt_float(), f.opt_float(), f.opt_float()),
 			In.NEWS_PROVIDERS: self._news_providers,
 			In.HISTORICAL_NEWS: lambda f: HistoricalNews(f.int(), f.str(), f.str(), f.str(), f.str()),
 			In.HISTORICAL_NEWS_END: lambda f: HistoricalNewsEnd(f.int(), f.str() == "1"),

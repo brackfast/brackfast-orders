@@ -324,6 +324,14 @@ class HistoricalNewsEnd(msgspec.Struct):
 	has_more: bool
 
 
+class PnL(msgspec.Struct):
+	"""reqPnL: the account's profit / loss, sent again as it changes (about every second); None where IB sends none."""
+	req_id: int
+	daily: float | None                # today's (since the previous close)
+	unrealized: float | None
+	realized: float | None
+
+
 class HeadTimestamp(msgspec.Struct):
 	req_id: int
 	timestamp: str

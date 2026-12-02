@@ -49,7 +49,8 @@ STATUS = {
 }
 TIMEFRAMES = {"1m": "1Min", "2m": "2Min", "5m": "5Min", "15m": "15Min", "30m": "30Min", "1h": "1Hour",
 	"1D": "1Day", "1W": "1Week", "1M": "1Month"}
-SEARCH_GAP = 1.1                                 # s between IB's symbol searches (IB allows about one a second)
+PNL_WAIT = 5.0                                   # s after connecting for IB's day P/L before the account is sent again
+SEARCH_GAP = 1.1                                # s between IB's symbol searches (IB allows about one a second)
 SEARCH_KEEP = 200                                # searches' answers kept (Backspace, typing the same again)
 STEP = {"1m": 60, "2m": 120, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "1D": 86400, "1W": 604800,
 	"1M": 2678400}
@@ -183,6 +184,7 @@ class IBGatewayConnector(Connector):
 		self._orders.clear()
 		self._positions.clear()
 		self._account = None
+		ibkr.trading.daily_pnl()                     # asked now: the day P/L (last_equity) ready sooner
 		self._state(True, f"connected to IB Gateway at {ibkr.client.url}")
 		features = ["symbol_search"]
 		try:                                         # news: only where the account has a provider
@@ -195,11 +197,24 @@ class IBGatewayConnector(Connector):
 		self._emit(self._status())
 		try:
 			await self._refresh()
+			if self._account is not None and self._account.last_equity <= 0:
+				self._spawn(self._account_with_pnl())
 			for top in await ibkr.trading.get_orders(GetOrdersParams(status=QueryOrderStatus.OPEN, nested=True, limit=500)):
 				for o in (top, *(top.legs or ())):
 					self._publish(o)
 		except Exception as exc:
 			self._event("warning", f"IB state: {exc}")
+
+	async def _account_with_pnl(self) -> None:
+		"""The account again as soon as IB's day P/L has settled (its last_equity without IB's previous-day equity:
+		ibkrio's daily_pnl), not only at the next refresh: Day in the top bar about 1 s after connecting, not 5 - 6."""
+		try:
+			if await self.ibkr.trading.wait_daily_pnl(PNL_WAIT) is not None and self.connected:
+				await self._refresh()
+		except asyncio.CancelledError:
+			raise
+		except Exception as exc:
+			log.info("day P/L: %s", exc)
 
 	def _status(self) -> Status:
 		ibkr = self.ibkr
