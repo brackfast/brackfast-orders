@@ -92,8 +92,10 @@ class MarketDataClient:
 		self._client = client
 		self._contracts = contracts
 		self._log = logging.getLogger(f"ibkrio.{self.log_name}")
-		# one history request at a time: TWS fetches them one after the other and leaves the rest unanswered meanwhile,
-		# so with several open the later ones ran into the timeout (IB Gateway answers them in parallel)
+		# one history request at a time by default: TWS fetches them one after the other and leaves the rest unanswered
+		# meanwhile, so with several open the later ones ran into the timeout. IB Gateway answers them in parallel
+		# (2026-12-02, 8 first pages of 5m bars: 5.7 s one at a time, 2.7 s with 4, 1.6 s with 8): max_concurrent
+		self.max_concurrent = max_concurrent
 		self._sem = asyncio.Semaphore(max_concurrent)
 		self._providers: list[NewsProvider] | None = None     # reqNewsProviders' answer, asked once
 		self._tapes: dict[str, int | None] = {}                # provider code -> its broad tape's conId (None: none)

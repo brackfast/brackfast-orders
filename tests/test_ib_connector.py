@@ -182,3 +182,14 @@ def test_symbol_search_us_listings_and_share_classes_first():
 	found = _us_stocks([stk("BRKR", "NASDAQ"), stk("BRKY", "LSEETF"), stk("BRK B", "NYSE", "BERKSHIRE HATHAWAY INC-CL B"),
 		stk("AAPLUSD", "EBS"), stk("BRK A", "NYSE"), stk("BRKH", "NASDAQ")], "BRK")
 	assert [a.symbol for a in found] == ["BRK.B", "BRK.A", "BRKR", "BRKH"]      # London's ETF, EBS' token left out
+
+
+def test_history_requests_at_once_by_port():
+	"""IB Gateway answers several history requests at a time, TWS (its own ports) one."""
+	from ibkrio import IBKR
+	from brackfast_orders.connectors.ib_gateway import HISTORY_AT_ONCE, history_at_once
+	assert history_at_once(4002) == history_at_once(4001) == HISTORY_AT_ONCE > 1
+	assert history_at_once(7497) == history_at_once(7496) == 1
+	conn = IBGatewayConnector(port=4002)
+	assert IBKR(conn.config, history_at_once=history_at_once(conn.config.port)).data.max_concurrent == HISTORY_AT_ONCE
+	assert IBKR(conn.config).data.max_concurrent == 1

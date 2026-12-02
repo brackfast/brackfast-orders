@@ -39,6 +39,7 @@ class IBKR:
 		account: str | None = None,
 		timeout: float | None = None,
 		reconnect: bool = True,
+		history_at_once: int = 1,                   # history requests open at a time (IB Gateway answers several, TWS one)
 	):
 		self.config: IBKRConfig = config if isinstance(config, IBKRConfig) else load_config(config)
 		cfg = self.config
@@ -51,7 +52,7 @@ class IBKR:
 		self.tracker = OrderTracker(self.client.client_id)
 		self.client.add_listener(self.tracker.on_message)
 		self.trading = TradingClient(self.client, self.contracts, self.tracker)
-		self.data = MarketDataClient(self.client, self.contracts)
+		self.data = MarketDataClient(self.client, self.contracts, max_concurrent=max(1, history_at_once))
 		self._stocks: StockDataStream | None = None
 		self._orders: TradingStream | None = None
 

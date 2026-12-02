@@ -56,6 +56,16 @@ STEP = {"1m": 60, "2m": 120, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "1D
 	"1M": 2678400}
 
 
+HISTORY_AT_ONCE = 6                             # history requests open at a time on IB Gateway (IB allows 50)
+TWS_PORTS = (7496, 7497)                        # TWS's own ports: it answers history requests one after the other
+
+
+def history_at_once(port: int) -> int:
+	"""How many history requests may be open at a time: several on IB Gateway, one on TWS (told by its port: the
+	API does not say which of the two answers)."""
+	return 1 if port in TWS_PORTS else HISTORY_AT_ONCE
+
+
 def _now() -> datetime:
 	return datetime.now(timezone.utc)
 
@@ -123,7 +133,7 @@ class IBGatewayConnector(Connector):
 
 	async def run(self, on_message: OnMessage, on_state: OnState) -> None:
 		self._emit, self._state = on_message, on_state
-		self.ibkr = ibkr = IBKR(self.config)
+		self.ibkr = ibkr = IBKR(self.config, history_at_once=history_at_once(self.config.port))
 		ibkr.client.add_listener(self._on_client)
 		ibkr.orders.on_trade_update(self._on_update)
 		ibkr.stocks.on(IBQuote, self._on_quote)
