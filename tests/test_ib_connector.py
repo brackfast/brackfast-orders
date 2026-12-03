@@ -198,10 +198,11 @@ def test_history_requests_at_once_by_port():
 class _FakeData:
 	"""ibkrio's get_stock_bars over made-up 5m bars: the newest ``limit`` within start .. end, oldest first."""
 	def __init__(self, bars):
-		self.bars, self.asked, self.error = bars, [], None
+		self.bars, self.asked, self.error, self.rth = bars, [], None, []
 
 	async def get_stock_bars(self, params, **_kw):
 		self.asked.append((params.start, params.end, params.limit))
+		self.rth.append(params.rth)
 		if self.error:
 			raise self.error
 		rows = [b for b in self.bars if params.start <= b.timestamp <= params.end]
@@ -340,3 +341,31 @@ async def test_fewer_intraday_bars_are_checked_before_the_cache_keeps_them(tmp_p
 	again = await conn._bars(GetBars(request_id=2, symbol="SPY", timeframe="5m", limit=500))
 	assert again.bars == first.bars
 	conn.bar_cache.close()
+
+
+async def test_daily_bars_of_the_regular_session_and_kept_apart(tmp_path):
+	"""Bars of a day or longer from IB's regular session (useRTH), as Alpaca's: IB's daily bar of all hours runs 4:00 -
+	20:00 and moves a screen's gap; intraday bars of all hours. In the cache the regular ones under "1D rth": daily
+	bars of all hours kept before are not read again."""
+	from datetime import timedelta
+	from brackfast_gateway.protocol import BarData, GetBars
+	from brackfast_orders.connectors import ib_gateway
+	assert ib_gateway.regular_only(timedelta(days=1)) and ib_gateway.regular_only(timedelta(days=7))
+	assert not ib_gateway.regular_only(timedelta(hours=1))
+	conn, data, bars = _history_connector(tmp_path)
+	await conn._bars(GetBars(request_id=1, symbol="SPY", timeframe="5m", limit=10))
+	assert data.rth == [False]
+	# daily bars of all hours in the cache from before: not used, IB is asked for the regular session's
+	cache = conn.bar_cache
+	day = bars[-1].timestamp.replace(hour=5, minute=0) - timedelta(days=30)
+	old = [BarData(day + timedelta(days=k), 1.0, 1.0, 1.0, 1.0, 1.0) for k in range(20)]
+	await cache.get("ib", "SPY", "1D", timedelta(days=1), old[0].ts, old[-1].ts, 20, lambda lo, hi, n: _old(old, n))
+	data.rth.clear()
+	data.bars = [SimpleNamespace(timestamp=b.ts, open=2.0, high=2.0, low=2.0, close=2.0, volume=2.0) for b in old]
+	out = await conn._bars(GetBars(request_id=2, symbol="SPY", timeframe="1D", start=old[0].ts, end=old[-1].ts, limit=20))
+	assert data.rth and all(data.rth) and out.bars and {b.close for b in out.bars} == {2.0}
+	conn.bar_cache.close()
+
+
+async def _old(rows, n):
+	return list(reversed(rows))[:n]

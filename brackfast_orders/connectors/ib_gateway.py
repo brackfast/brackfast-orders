@@ -70,6 +70,15 @@ CACHE_SOURCE = "ib"                             # the bar cache's file for IB's 
 CACHE_SETTLE = timedelta(minutes=30)            # bars newer than this (and the cache's own 15 min) are always asked from
                                                 # IB: an account without live data has its history later too
 CACHE_ALIGNED = timedelta(minutes=30)           # IB's bars up to this length start at multiples of it (UTC)
+CACHE_RTH = " rth"                               # after the cache's timeframe of bars of the regular session only
+
+
+def regular_only(step: timedelta) -> bool:
+	"""Whether bars of this length are of the regular session only (IB's useRTH; 2026-12-02): a day or longer, as
+	Alpaca's and the charts' daily bars (open at 9:30, close at 16:00; a screen's gap is against that close). IB's
+	daily bars outside RTH run 4:00 - 20:00: another open and close. Intraday bars: all hours, the session is the
+	client's choice."""
+	return step >= timedelta(days=1)
 
 
 def _now() -> datetime:
@@ -510,11 +519,12 @@ class IBGatewayConnector(Connector):
 			start = cmd.start or end - (max(step * cmd.limit * 3, timedelta(days=5)) if step < timedelta(days=1)
 				else step * cmd.limit * 1.6 + timedelta(days=7))
 		failed: list[Exception] = []
+		rth = regular_only(step)
 
 		async def ask(lo: datetime, hi: datetime, n: int) -> list[BarData]:
 			try:
 				out = await self.ibkr.data.get_stock_bars(BarsParams(symbols=[symbol], timeframe=TIMEFRAMES[cmd.timeframe],
-					start=lo, end=hi, limit=n, feed=None))
+					start=lo, end=hi, limit=n, feed=None, rth=rth))
 			except Exception as exc:
 				failed.append(exc)
 				raise
@@ -542,7 +552,9 @@ class IBGatewayConnector(Connector):
 				rows = await fetch(start, end, cmd.limit)
 			else:
 				try:
-					rows = await cache.get(CACHE_SOURCE, symbol, cmd.timeframe, step, start, end, cmd.limit, fetch,
+					# (bars of the regular session under a timeframe of their own: those of all hours kept before
+					# 2026-12-02 are not read again, and go when the file is pruned)
+					rows = await cache.get(CACHE_SOURCE, symbol, cmd.timeframe + (CACHE_RTH if rth else ""), step, start, end, cmd.limit, fetch,
 						aligned=step <= CACHE_ALIGNED)
 				except Exception as exc:
 					if failed:                           # IB's own error: not asked a second time
