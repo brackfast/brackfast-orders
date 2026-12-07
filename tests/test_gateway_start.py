@@ -16,5 +16,3 @@ def test_gateway_starter():
 	assert gateway_starter(s) is not None
 	s.start_gateway = False
 	assert gateway_starter(s) is None
-	s.start_gateway, s.connector = True, "ib-gateway"
-	assert gateway_starter(s) is None

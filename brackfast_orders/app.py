@@ -32,7 +32,7 @@ from .titlebar import round_corners, set_app_id, set_window_icon, title_bar
 
 # The settings each tab of the settings dialog shows: what its Defaults button sets back
 SETTINGS_TABS = {
-	"Connection": ("connector", "gateway_host", "gateway_port", "start_gateway", "ib_host", "ib_port", "ib_client_id"),
+	"Connection": ("gateway_host", "gateway_port", "start_gateway"),
 	"Chart": ("up_color", "down_color", "background", "axis_background", "show_watermark", "show_ohlcv", "session",
 		"show_session_badge", "show_sessions", "premarket_color", "postmarket_color", "show_volume", "volume_up", "volume_down"),
 	"Lines": ("lines", "plan_style", "order_active_style", "order_inactive_style"),
@@ -40,8 +40,6 @@ SETTINGS_TABS = {
 		"daily_loss_limit", "show_day_pl", "show_position_pl", "max_entries", "stop_entries"),
 	"Hotkeys": ("hotkeys", "level_bindings"),
 }
-# Settings -> Connection: the gateways Brackfast connects through
-GATEWAYS = {"brackfast-gateway": "Brackfast Gateway", "ib-gateway": "IB Gateway / TWS"}
 RECENT_SYMBOLS = 20                               # at most this many in the symbol combo
 FONT_SIZE = 14.0                                  # pixels at 100 % display scaling
 FONT_FILE = "fonts/Roboto/Roboto-Regular.ttf"     # in imgui_bundle's assets (as the Brackfast Gateway)
@@ -635,8 +633,6 @@ class BrackfastApp:
 		s = self.settings
 		if not s.gateway_host.strip():
 			s.gateway_host = "127.0.0.1"
-		if not s.ib_host.strip():
-			s.ib_host = "127.0.0.1"
 		starter = gateway_starter(s)
 		if starter is not None:
 			starter.ensure()
@@ -654,47 +650,23 @@ class BrackfastApp:
 		self.starters.clear()
 
 	def _connection_tab(self) -> None:
-		"""The gateway Brackfast connects through: its host and port (IB: also the client id)."""
+		"""The Brackfast Gateway Brackfast connects to: its host and port, and whether it is started here."""
 		s = self.settings
 		imgui.text_wrapped("Brackfast Orders connects to the Brackfast Gateway on this computer (or another one in your "
-			"network). On this computer it starts the gateway itself when none is running; log in there.")
+			"network). On this computer it starts the gateway itself when none is running; log in there. The broker "
+			"(Alpaca or Interactive Brokers) is chosen in the gateway's settings.")
 		imgui.spacing()
 		w = imgui.get_font_size() * 12
-		kinds = list(GATEWAYS)
 		imgui.set_next_item_width(w)
-		changed, i = imgui.combo("Gateway", kinds.index(s.connector) if s.connector in kinds else 0,
-			[GATEWAYS[k] for k in kinds])
+		_, s.gateway_host = imgui.input_text("Host", s.gateway_host)
+		imgui.set_next_item_width(w)
+		changed, port = imgui.input_int("Port", s.gateway_port, 0, 0)
 		if changed:
-			s.connector = kinds[i]
-		ib = s.connector == "ib-gateway"
-		imgui.set_next_item_width(w)
-		if ib:
-			_, s.ib_host = imgui.input_text("Host", s.ib_host)
-		else:
-			_, s.gateway_host = imgui.input_text("Host", s.gateway_host)
-		imgui.set_next_item_width(w)
-		changed, port = imgui.input_int("Port", s.ib_port if ib else s.gateway_port, 0, 0)
-		if changed:
-			port = max(1, min(port, 65535))
-			if ib:
-				s.ib_port = port
-			else:
-				s.gateway_port = port
-		if not ib:
-			_, s.start_gateway = imgui.checkbox("Start the Brackfast Gateway when it is not running", s.start_gateway)
-			if imgui.is_item_hovered():
-				imgui.set_tooltip("Only on this computer (host 127.0.0.1). The gateway started so ends once no program\n"
-					"uses it any more; a gateway you started yourself is never stopped.")
-		if ib:
-			imgui.set_next_item_width(w)
-			changed, cid = imgui.input_int("Client ID", s.ib_client_id, 0, 0)
-			if changed:
-				s.ib_client_id = max(0, cid)
-			if imgui.is_item_hovered():
-				imgui.set_tooltip("Brackfast's id at IB. Keep it: IB lets only the client id that placed an order\n"
-					"change or cancel it. Each program connected to IB needs its own id.")
-			imgui.text_colored(GREY, "IB Gateway: 4002 paper, 4001 live; TWS: 7497 paper, 7496 live.\n"
-				"Enable the API in IB Gateway / TWS: Configure, Settings, API.")
+			s.gateway_port = max(1, min(port, 65535))
+		_, s.start_gateway = imgui.checkbox("Start the Brackfast Gateway when it is not running", s.start_gateway)
+		if imgui.is_item_hovered():
+			imgui.set_tooltip("Only on this computer (host 127.0.0.1). The gateway started so ends once no program\n"
+				"uses it any more; a gateway you started yourself is never stopped.")
 		imgui.spacing()
 		pending = connection(s) != self.connected_to
 		imgui.begin_disabled(not pending)
@@ -1293,26 +1265,41 @@ def update_now(restart: bool = True) -> int:
 
 def connection(settings: settings_mod.Settings) -> tuple:
 	"""What the connector is made of: a change in Settings -> Connection reconnects."""
-	if settings.connector == "ib-gateway":
-		return ("ib-gateway", settings.ib_host.strip(), settings.ib_port, settings.ib_client_id)
 	return ("brackfast-gateway", settings.gateway_host.strip(), settings.gateway_port)
 
 
 def gateway_starter(settings: settings_mod.Settings) -> GatewayStarter | None:
-	"""What starts the Brackfast Gateway when none runs: only for the Brackfast Gateway on this computer, with the
-	setting on (brackfast_gateway.autostart)."""
-	if settings.connector != "brackfast-gateway" or not settings.start_gateway:
+	"""What starts the Brackfast Gateway when none runs: only on this computer, with the setting on
+	(brackfast_gateway.autostart)."""
+	if not settings.start_gateway:
 		return None
 	starter = GatewayStarter(settings.gateway_host.strip(), settings.gateway_port, "brackfast-orders")
 	return starter if starter.local else None
 
 
 def make_connector(settings: settings_mod.Settings) -> Connector:
-	kind, host, port, *rest = connection(settings)
-	if kind == "ib-gateway":
-		from .connectors.ib_gateway import IBGatewayConnector
-		return IBGatewayConnector(host, port, rest[0])
+	_kind, host, port = connection(settings)
 	return GatewayConnector(f"ws://{host}:{port}/")
+
+
+def hand_ib_to_gateway(moved: dict) -> str:
+	"""Settings of an older Brackfast Orders connecting to IB Gateway / TWS (settings.moved_ib): IB is now the Brackfast
+	Gateway's. IB's host, port and client id go to the gateway's paper settings where those are still the defaults
+	(the client id keeps the orders placed before changeable: IB lets only the placing id change them); the broker
+	there stays the user's choice. Returns the note for the Log."""
+	from brackfast_gateway.gateway import settings as gw_settings
+	host, port, cid = moved["host"], moved["port"], moved["client_id"]
+	carried = ""
+	try:
+		gs, default = gw_settings.load("paper"), gw_settings.GatewaySettings()
+		if (gs.ib_host, gs.ib_port, gs.ib_client_id) == (default.ib_host, default.ib_port, default.ib_client_id):
+			gs.ib_host, gs.ib_port, gs.ib_client_id = host, port, cid
+			gw_settings.save("paper", gs)
+			carried = f" IB Gateway / TWS at {host}:{port} and the client id {cid} were carried over."
+	except Exception as exc:
+		logging.getLogger("brackfast_orders").warning("IB settings not carried over to the gateway: %s", exc)
+	return ("Interactive Brokers now goes through the Brackfast Gateway: in its settings (the gear, Gateway tab) choose "
+		f"Broker \"Interactive Brokers\".{carried}")
 
 
 def setup_logging() -> None:
@@ -1346,11 +1333,14 @@ def main(argv: list[str] | None = None) -> int:
 	if args.update:
 		return update_now(restart=not args.no_restart)
 	settings = settings_mod.load()
+	moved_ib = hand_ib_to_gateway(settings_mod.moved_ib) if settings_mod.moved_ib else ""
 	settings_mod.save(settings)
 	starter = gateway_starter(settings)
 	if starter is not None:
 		starter.ensure()                         # none running: started, its own process (the keys stay there)
 	session = Session(make_connector(settings))
+	if moved_ib:
+		session.note("warning", moved_ib)        # once: the next start's settings have no IB connection
 
 	def network() -> None:
 		try:

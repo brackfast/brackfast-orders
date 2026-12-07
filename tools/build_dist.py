@@ -10,9 +10,10 @@ brackfast-orders[-beta]/:
 
 	brackfast-orders.cmd / brackfast-orders     the launcher (double-click)
 	brackfast-gateway.cmd / brackfast-gateway   the Brackfast Gateway on its own (Orders starts it when none runs)
-	brackfast_orders/, ibkrio/                  Brackfast Orders, as Python source: what is in the repository (FSL)
+	brackfast_orders/                           Brackfast Orders, as Python source: what is in the repository (FSL)
 	brackfast_gateway/                          the Brackfast Gateway, as Python source, from ../brackfast-gateway
-	                                            (MIT: brackfast_gateway/LICENSE; its guide brackfast_gateway/README.txt)
+	                                            (MIT: brackfast_gateway/LICENSE; its guide brackfast_gateway/README.txt),
+	                                            Interactive Brokers' client brackfast_gateway/ibkrio/ in it
 	python/                                     a standalone Python (python-build-standalone, as uv's) with the
 	                                            dependencies in its site-packages (versions from uv.lock; the
 	                                            gateway's are Orders' too)
@@ -52,7 +53,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GATEWAY = ROOT.parent / "brackfast-gateway"              # the editable dependency: shipped whole, next to Orders
 CACHE = ROOT / "build" / "cache"
 NAME = "brackfast-orders"
-OWN = ("brackfast_orders", "ibkrio")                     # our packages, as source
+OWN = ("brackfast_orders",)                              # our package, as source (ibkrio: the gateway's since 2026-12-07)
 PYTHON = "3.13"
 PBS = "https://github.com/astral-sh/python-build-standalone/releases/download/20260203/"
 TARGETS = {
@@ -99,7 +100,8 @@ LICENSES = """Which part of this folder is under which license
 brackfast_orders/     Brackfast Orders: Functional Source License, Version 1.1, MIT Future License
                       (FSL-1.1-MIT): LICENSE.md. Source available, not open source; each version
                       becomes MIT two years after its release.
-brackfast_gateway/    The Brackfast Gateway: MIT License, brackfast_gateway/LICENSE.
+brackfast_gateway/    The Brackfast Gateway, with brackfast_gateway/ibkrio/ (its Interactive Brokers
+                      client): MIT License, brackfast_gateway/LICENSE.
 python/               Python and the libraries both use: each under its own license, their notices
                       and license texts in THIRD-PARTY-LICENSES.txt.
 """

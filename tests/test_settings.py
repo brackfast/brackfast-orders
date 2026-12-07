@@ -21,7 +21,8 @@ def test_alpaca_gateway_settings_become_the_brackfast_gateways(tmp_path, monkeyp
 		"alpaca_port": 4111}))
 	monkeypatch.setattr(settings, "path", lambda: file)
 	s = settings.load()
-	assert (s.connector, s.gateway_host, s.gateway_port, s.version) == ("brackfast-gateway", "10.0.0.7", 4111, 6)
+	assert (s.gateway_host, s.gateway_port, s.version) == ("10.0.0.7", 4111, settings.VERSION)
+	assert settings.moved_ib is None
 	settings.save(s)
 	saved = msgspec.json.decode(file.read_bytes())
 	assert not {"alpaca_host", "alpaca_port"} & saved.keys() and saved["gateway_port"] == 4111
@@ -29,21 +30,46 @@ def test_alpaca_gateway_settings_become_the_brackfast_gateways(tmp_path, monkeyp
 
 
 def test_old_ib_config_file_becomes_host_port_and_client_id(tmp_path, monkeypatch):
+	"""Version 4: IB Gateway as an ibkrio config file; since version 7 (2026-12-07) IB is the Brackfast Gateway's:
+	host, port and client id are handed over (moved_ib), the file keeps no IB connection."""
 	cfg = tmp_path / "ibkr.cfg"
 	cfg.write_text("[ibkr]\nhost = 10.0.0.2\nport = 7497\nclient_id = 12\n", encoding="utf-8")
 	file = tmp_path / "settings.json"
 	file.write_bytes(msgspec.json.encode({"version": 4, "connector": "ib-gateway", "ib_config": str(cfg)}))
 	monkeypatch.setattr(settings, "path", lambda: file)
 	s = settings.load()
-	assert (s.connector, s.ib_host, s.ib_port, s.ib_client_id) == ("ib-gateway", "10.0.0.2", 7497, 12)
+	assert settings.moved_ib == {"host": "10.0.0.2", "port": 7497, "client_id": 12}
+	settings.save(s)
+	saved = msgspec.json.decode(file.read_bytes())
+	assert not {"connector", "ib_host", "ib_port", "ib_client_id", "ib_config"} & saved.keys()
+	settings.load()
+	assert settings.moved_ib is None                      # once
 
 
-def test_old_ib_config_file_gone_gives_the_defaults(tmp_path, monkeypatch):
+def test_ib_connection_handed_to_the_gateway(tmp_path, monkeypatch):
+	"""Version 6 with IB Gateway / TWS: its host, port and client id; gone config file: the defaults."""
 	file = tmp_path / "settings.json"
-	file.write_bytes(msgspec.json.encode({"connector": "ib-gateway", "ib_config": str(tmp_path / "gone.cfg")}))
 	monkeypatch.setattr(settings, "path", lambda: file)
-	s = settings.load()
-	assert (s.ib_host, s.ib_port, s.ib_client_id) == ("127.0.0.1", 4002, 31)
+	file.write_bytes(msgspec.json.encode({"version": 6, "connector": "ib-gateway", "ib_host": "127.0.0.1",
+		"ib_port": 4002, "ib_client_id": 78}))
+	settings.load()
+	assert settings.moved_ib == {"host": "127.0.0.1", "port": 4002, "client_id": 78}
+	file.write_bytes(msgspec.json.encode({"connector": "ib-gateway", "ib_config": str(tmp_path / "gone.cfg")}))
+	settings.load()
+	assert settings.moved_ib == {"host": "127.0.0.1", "port": 4002, "client_id": 31}
+
+
+def test_ib_settings_go_to_the_gateways_settings_once(tmp_path, monkeypatch):
+	from brackfast_gateway import autostart
+	from brackfast_gateway.gateway import settings as gw_settings
+	from brackfast_orders.app import hand_ib_to_gateway
+	monkeypatch.setattr(autostart, "folder", lambda: tmp_path)
+	note = hand_ib_to_gateway({"host": "10.0.0.2", "port": 7497, "client_id": 78})
+	gs = gw_settings.load("paper")
+	assert (gs.ib_host, gs.ib_port, gs.ib_client_id, gs.data_source) == ("10.0.0.2", 7497, 78, "alpaca")
+	assert "Interactive Brokers" in note and "78" in note
+	note = hand_ib_to_gateway({"host": "10.0.0.3", "port": 4002, "client_id": 5})   # set there already: kept
+	assert gw_settings.load("paper").ib_client_id == 78 and "carried" not in note
 
 
 def test_old_bid_ask_colors_become_line_styles(tmp_path, monkeypatch):
@@ -175,7 +201,7 @@ def test_every_setting_survives_a_save_and_load(tmp_path, monkeypatch):
 	file = tmp_path / "settings.json"
 	monkeypatch.setattr(settings, "path", lambda: file)
 	s = settings.Settings(symbol="TSLA", timeframe="1h", risk=250.0, gateway_host="host-3", session="regular",
-		show_day_pl=False, show_position_pl=False, check_updates=False, connector="ib-gateway", ib_port=7497, daily_loss_limit=800.0)
+		show_day_pl=False, show_position_pl=False, check_updates=False, gateway_port=4200, start_gateway=False, daily_loss_limit=800.0)
 	s.line("bid").color = "#010203"
 	settings.save(s)
 	assert settings.load() == s

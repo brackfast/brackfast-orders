@@ -2,12 +2,10 @@
 import logging
 
 from brackfast_orders import redact
-from ibkrio.config import mask_account as ib_mask
 
 
 def test_mask_account():
 	assert redact.mask_account("PA3QXYZ12345") == "PA…345" and redact.mask_account("abc") == "…"
-	assert ib_mask("DU1234567") == "DU…567" and ib_mask("") == ""
 
 
 def test_log_lines_cleaned(caplog):

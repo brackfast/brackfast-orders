@@ -1,10 +1,10 @@
 Brackfast Orders places bracket orders by clicking into a chart: an entry, a stop loss and a take profit,
-sized from the dollars you want to risk. It does not talk to your broker directly but through a
-gateway running on your computer:
+sized from the dollars you want to risk. It does not talk to your broker directly but through the
+Brackfast Gateway (formerly the Alpaca Gateway), running on your computer. It is in this folder too
+(brackfast_gateway/), and Brackfast Orders starts it by itself. The gateway connects to
 
-- Alpaca: the Brackfast Gateway (formerly the Alpaca Gateway). It is in this folder too
-  (brackfast_gateway/), and Brackfast Orders starts it by itself.
-- Interactive Brokers: IB Gateway or TWS, from Interactive Brokers.
+- Alpaca, with your Alpaca API key, or
+- Interactive Brokers, through IB Gateway or TWS from Interactive Brokers.
 
 Nothing needs to be installed: everything Brackfast Orders needs is in this folder.
 
@@ -33,13 +33,8 @@ STARTING BRACKFAST
 By default Brackfast Orders connects to the Brackfast Gateway's paper account on this computer. To connect
 elsewhere, open Settings (the gear in the title bar), Connection:
 
-- Gateway: Brackfast Gateway, or IB Gateway / TWS.
-- Host: the computer the gateway runs on; 127.0.0.1 is this computer.
-- Port: the gateway's API port.
-    Brackfast Gateway   4102
-    IB Gateway       4002 paper, 4001 live
-    TWS              7497 paper, 7496 live
-- Client ID (Interactive Brokers only): Brackfast Orders' id at IB, 31 by default.
+- Host: the computer the Brackfast Gateway runs on; 127.0.0.1 is this computer.
+- Port: the gateway's port, 4102.
 - Start the Brackfast Gateway when it is not running (on by default; this computer only).
 
 Click Connect, or close Settings: Brackfast Orders connects there and remembers it.
@@ -52,11 +47,17 @@ details. Brackfast Orders reconnects by itself.
 INTERACTIVE BROKERS
 -------------------
 
-- IB Gateway or TWS does the login and decides paper or live; Brackfast Orders needs no password. Enable
+- Choose it in the Brackfast Gateway: its settings (the gear in the gateway's window), tab Gateway,
+  Broker "Interactive Brokers", with IB Gateway's host, port (IB Gateway 4002 paper, 4001 live; TWS
+  7497 paper, 7496 live) and the client id. Restart the gateway. See brackfast_gateway/README.txt.
+- IB Gateway or TWS does the login and decides paper or live; no password goes into Brackfast. Enable
   the API in IB Gateway / TWS: Configure, Settings, API.
-- Keep the Client ID the same: IB lets only the client that placed an order change or cancel it.
-  Orders from TWS or other programs are shown but stay read-only. Every program connected to IB
-  needs its own Client ID.
+- Keep the gateway's client id: IB lets only the client that placed an order change or cancel it.
+  All Brackfast programs go through the gateway and share its id. Orders from TWS or other programs
+  are shown but stay read-only.
+- Brackfast Orders connected to IB Gateway itself before (Settings, Connection). Its host, port and
+  client id are handed to the gateway's settings at the first start of this version, and a note in
+  the Log says so; choose the Broker there.
 - Live bars and quotes need an API market data subscription for the symbol at IB. Without one,
   the chart shows history and quotes are 15 minutes delayed.
 

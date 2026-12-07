@@ -15,7 +15,7 @@ The sibling folder `../brackfast-gateway` must be next to this one: the build co
 `brackfast_gateway/README.txt`), plus `brackfast-gateway.cmd` / `brackfast-gateway` and `LICENSES.txt` (which part is
 under which license). Orders starts that gateway when none runs (`brackfast_gateway.autostart`); in the app's folder
 the gateway reads `%APPDATA%\brackfastgw\config.cfg`. Run `uv sync` in the gateway once for its `_version.py`.
-ibkrio is part of Brackfast Orders (`ibkrio/`).
+ibkrio, the Interactive Brokers client, is part of the gateway (`brackfast_gateway/ibkrio/`, MIT) since 2026-12-07.
 
 ```bash
 uv run --no-project tools/build_dist.py               # Windows and Linux
@@ -24,7 +24,7 @@ uv run --no-project tools/build_dist.py --dir         # Windows as the folder di
 uv run --no-project tools/build_dist.py --beta        # the beta's names: dist/brackfast-orders-beta-<version>-...
 ```
 
-- **What is in it:** `brackfast_orders/`, `ibkrio/` and `brackfast_gateway/` as source, `python/` (python-build-standalone 3.13, as uv's, checked
+- **What is in it:** `brackfast_orders/` and `brackfast_gateway/` as source, `python/` (python-build-standalone 3.13, as uv's, checked
   against a pinned SHA-256) with the locked packages from `uv.lock` (wheels for the target platform; imgui_bundle's demos
   left out), the launchers (Orders, the gateway), `LICENSE.md`, `LICENSES.txt`, `README.txt`, `THIRD-PARTY-LICENSES.txt` (Orders'
   libraries include all the gateway's). About 130 MB unpacked.

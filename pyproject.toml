@@ -45,8 +45,7 @@ raw-options = { fallback_version = "0.0.0" }
 version-file = "brackfast_orders/_version.py"    # written at install / build (not in git): brackfast_orders.__version__
 
 [tool.hatch.build.targets.wheel]
-# ibkrio: the TWS API client for the IB Gateway connector, copied from pardus (2026-11-16, its 93e5325)
-packages = ["brackfast_orders", "ibkrio"]
+packages = ["brackfast_orders"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

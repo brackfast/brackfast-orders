@@ -9,12 +9,13 @@
 connected to a live account it shows nothing of it and sends no orders.
 
 Bracket orders clicked into a chart. Brackfast Orders never talks to a broker's API directly; it
-connects to a gateway:
+connects to the Brackfast Gateway (`brackfast_gateway`, `../brackfast-gateway`, ws://127.0.0.1:4102/), which
+speaks the gateway protocol and connects to the broker:
 
-- **Alpaca:** the Brackfast Gateway (`brackfast_gateway`, `../brackfast-gateway`). It
-  speaks the gateway protocol natively, on ws://127.0.0.1:4102/.
-- **Interactive Brokers:** IB Gateway (or TWS). Brackfast Orders' IB connector speaks IB's own
-  protocol through ibkrio and translates it to the gateway protocol.
+- **Alpaca:** through Alpaca's APIs, with the keys in the gateway.
+- **Interactive Brokers:** through IB Gateway (or TWS), with the gateway's Broker "Interactive Brokers". Until
+  2026-12-07 Brackfast Orders had an IB connector of its own; it moved into the gateway with `ibkrio`, so every
+  app sees and changes the same IB orders.
 
 ## Run
 
@@ -35,19 +36,14 @@ uv run brackfast-gateway                        # in the brackfast-gateway folde
 uv run brackfast-orders
 ```
 
-On Windows `.rackfast-orders.cmd` (`.rack` + Tab) does the same as `uv run brackfast-orders`, with the same
-options (the gateway has its own `.rackfast-gateway.cmd`).
+On Windows `.\brackfast-orders.cmd` (`.\brack` + Tab) does the same as `uv run brackfast-orders`, with the same
+options (the gateway has its own `.\brackfast-gateway.cmd`).
 
-Settings → Connection chooses the gateway (Brackfast Gateway, or IB Gateway / TWS) and its host and port
-(Brackfast Gateway 4102; IB Gateway 4002 / 4001, TWS 7497 / 7496), for IB also the client id.
-Connect, or closing Settings, reconnects there. IB Gateway does the login itself; log in to a paper account
-(shown in the top bar). Keep the client id: IB lets only the client id that placed an order change or cancel it.
-Market data is requested as "delayed": live where the account has a subscription, else delayed.
-
-- **Order ownership:** IB only lets the client that placed an order change or cancel it. Orders
-  from TWS or other clients are shown, but stay read-only.
-- **Live bars:** they need an API market data subscription for the symbol. Without one, the
-  chart shows history, and quotes are delayed.
+Settings → Connection holds the gateway's host and port (4102) and "Start the Brackfast Gateway when it is not
+running" (`brackfast_gateway.autostart`). Connect, or closing Settings, reconnects there. The broker, and for IB the
+host, port and client id of IB Gateway / TWS, are the gateway's settings. Settings of an older Brackfast Orders with
+IB Gateway as the connection are handed to the gateway's settings once (`app.hand_ib_to_gateway`), with a note in
+the Log.
 
 The settings and the log live in `%APPDATA%\Brackfast Orders`.
 
@@ -88,9 +84,9 @@ This README is for development; users get [USER-README.md](USER-README.md) as RE
 
 ## License
 
-Brackfast Orders, `ibkrio` included, is source available under the Functional Source License, FSL-1.1-MIT
+Brackfast Orders is source available under the Functional Source License, FSL-1.1-MIT
 ([LICENSE.md](LICENSE.md)): use, change and pass it on for any purpose except a competing commercial product or
 service; each version becomes MIT two years after it is published. It is not "open source" in the OSI's sense. The
-license does not cover the name Brackfast or its logo. The Brackfast Gateway, which Brackfast Orders connects through,
-is MIT. Not affiliated with or endorsed by Alpaca or Interactive Brokers. Trading involves risk of loss; Brackfast
+license does not cover the name Brackfast or its logo. The Brackfast Gateway, which Brackfast Orders connects through (with
+`ibkrio`, its Interactive Brokers client), is MIT. Not affiliated with or endorsed by Alpaca or Interactive Brokers. Trading involves risk of loss; Brackfast
 Orders is software, not investment advice.

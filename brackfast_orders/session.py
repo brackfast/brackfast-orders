@@ -129,7 +129,7 @@ class Session:
 
 	@property
 	def has_assets(self) -> bool:
-		"""The gateway answers GetAssets (``Welcome.features``; the IB connector and older gateways do not)."""
+		"""The gateway answers GetAssets (``Welcome.features``; the gateway on IB and older gateways do not)."""
 		return self.welcome is not None and self.connected and "assets" in (getattr(self.welcome, "features", None) or ())
 
 	@property

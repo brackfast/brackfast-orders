@@ -12,6 +12,11 @@ before tagging `vX.Y.Z`; the newest comes first.
   first time it asks for it, or fill it into %APPDATA%\brackfastgw\config.cfg). It ends by itself once Brackfast
   Orders has closed and no other program uses it; a gateway you started yourself is never stopped. Settings,
   Connection: "Start the Brackfast Gateway when it is not running" (on).
+- **Interactive Brokers through the Brackfast Gateway**: Brackfast Orders no longer connects to IB Gateway / TWS
+  itself; the Brackfast Gateway does (its settings, Broker "Interactive Brokers"), so Brackfast Orders and Brackfast
+  Charts see and change the same IB orders. Settings, Connection is the gateway's host and port only. If Brackfast
+  Orders was set to IB Gateway, its host, port and client id go to the gateway's settings at the first start, and
+  the Log says what to choose there.
 
 ## 0.6.2
 

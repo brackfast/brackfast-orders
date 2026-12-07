@@ -21,10 +21,11 @@ class LineStyle(msgspec.Struct, kw_only=True):
 
 
 LINE_STYLES = ("solid", "dashed", "dotted")
-VERSION = 6                                     # 2: order lines solid, the stop loss orange; 3: planned entry and
+VERSION = 7                                     # 2: order lines solid, the stop loss orange; 3: planned entry and
                                                 # stop blue; 4: the planned stop orange again (all 2026-10-29);
                                                 # 5: host / port instead of the address and the IB config file;
-                                                # 6: the Alpaca Gateway renamed the Brackfast Gateway (2026-11-25)
+                                                # 6: the Alpaca Gateway renamed the Brackfast Gateway (2026-11-25);
+                                                # 7: IB through the Brackfast Gateway, no connector (2026-12-07)
 
 # keyboard actions: name -> (label in the settings dialog, default key: an imgui.Key member name)
 HOTKEY_ACTIONS: dict[str, tuple[str, str]] = {
@@ -120,13 +121,9 @@ def default_lines() -> dict[str, LineStyle]:
 
 class Settings(msgspec.Struct, kw_only=True):
 	version: int = VERSION                      # of the defaults the file was written with (load updates older ones)
-	connector: str = "brackfast-gateway"        # "brackfast-gateway" | "ib-gateway" (Settings -> Connection)
 	gateway_host: str = "127.0.0.1"             # the Brackfast Gateway
 	gateway_port: int = 4102                    # the Brackfast Gateway's port, paper and live
 	start_gateway: bool = True                  # none running on this computer: start the Brackfast Gateway (autostart)
-	ib_host: str = "127.0.0.1"                  # IB Gateway / TWS
-	ib_port: int = 4002                         # IB Gateway 4002 paper, 4001 live; TWS 7497 / 7496
-	ib_client_id: int = 31                      # Brackfast's id at IB: only it can change the orders it placed
 	check_updates: bool = True                  # at start: a newer version on the website? (updates.py)
 	symbol: str = "SPY"
 	timeframe: str = "5m"
@@ -241,12 +238,15 @@ def path() -> Path:
 _unknown: dict = {}                               # the file's keys this version does not know: saved again
 # settings older versions had and a later one removed (dropped, not kept as a newer version's): add a removed one here
 RETIRED = {"license_key", "token", "gateway", "alpaca", "ib_config", "bid_color", "ask_color", "show_bid_ask", "alpaca_host",
-	"alpaca_port"}
+	"alpaca_port", "connector", "ib_host", "ib_port", "ib_client_id"}
+# IB Gateway / TWS of an older version's settings (version 6 and older, connector "ib-gateway"): {"host", "port",
+# "client_id"} for the app to hand to the Brackfast Gateway's settings once (load sets it; the next save drops them)
+moved_ib: dict | None = None
 
 
 def load() -> Settings:
-	global _unknown
-	_unknown = {}
+	global _unknown, moved_ib
+	_unknown, moved_ib = {}, None
 	p = path()
 	if not p.is_file():
 		return Settings()
@@ -272,6 +272,7 @@ def load() -> Settings:
 		_older_plan_stop(data)
 	_older_connection(data)
 	_older_gateway_name(data)
+	moved_ib = _older_ib(data)
 	data["version"] = max(written, VERSION)           # never lowered: a newer Brackfast's file stays newer
 	settings, dropped = _convert(data)
 	if dropped:
@@ -339,13 +340,25 @@ def _older_connection(data: dict) -> None:
 	cfg = data.pop("ib_config", None)
 	if isinstance(cfg, str) and cfg:
 		try:
-			from ibkrio.config import load_config
+			from brackfast_gateway.ibkrio.config import load_config
 			ib = load_config(cfg)
 			data.setdefault("ib_host", ib.host)
 			data.setdefault("ib_port", ib.port)
 			data.setdefault("ib_client_id", ib.client_id)
 		except Exception as exc:                 # gone or unreadable: the defaults
 			log.info("old IB config %s not taken over (%s)", cfg, exc)
+
+
+def _older_ib(data: dict) -> dict | None:
+	"""Settings before 2026-12-07 (version 6 and older) connecting to IB Gateway / TWS: IB is now the Brackfast
+	Gateway's (its Broker setting; the apps connect only to the gateway). IB's host, port and client id, for the app to
+	hand them to the gateway's settings; None when the connection was the gateway."""
+	if data.get("connector") != "ib-gateway":
+		return None
+	host, port, cid = data.get("ib_host"), data.get("ib_port"), data.get("ib_client_id")
+	return {"host": host.strip() if isinstance(host, str) and host.strip() else "127.0.0.1",
+		"port": port if isinstance(port, int) and 0 < port < 65536 else 4002,
+		"client_id": cid if isinstance(cid, int) and cid >= 0 else 31}
 
 
 def _older_gateway_name(data: dict) -> None:
