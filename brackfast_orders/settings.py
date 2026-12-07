@@ -123,6 +123,7 @@ class Settings(msgspec.Struct, kw_only=True):
 	connector: str = "brackfast-gateway"        # "brackfast-gateway" | "ib-gateway" (Settings -> Connection)
 	gateway_host: str = "127.0.0.1"             # the Brackfast Gateway
 	gateway_port: int = 4102                    # the Brackfast Gateway's port, paper and live
+	start_gateway: bool = True                  # none running on this computer: start the Brackfast Gateway (autostart)
 	ib_host: str = "127.0.0.1"                  # IB Gateway / TWS
 	ib_port: int = 4002                         # IB Gateway 4002 paper, 4001 live; TWS 7497 / 7496
 	ib_client_id: int = 31                      # Brackfast's id at IB: only it can change the orders it placed

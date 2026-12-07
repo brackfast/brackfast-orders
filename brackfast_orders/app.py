@@ -16,6 +16,7 @@ from pathlib import Path
 
 from imgui_bundle import hello_imgui, imgui, immapp, implot
 
+from brackfast_gateway.autostart import GatewayStarter
 from brackfast_gateway.protocol import FINAL, CancelOrder, ClosePosition
 
 from . import __version__, about, edition, look, redact, settings as settings_mod, updates
@@ -31,7 +32,7 @@ from .titlebar import round_corners, set_app_id, set_window_icon, title_bar
 
 # The settings each tab of the settings dialog shows: what its Defaults button sets back
 SETTINGS_TABS = {
-	"Connection": ("connector", "gateway_host", "gateway_port", "ib_host", "ib_port", "ib_client_id"),
+	"Connection": ("connector", "gateway_host", "gateway_port", "start_gateway", "ib_host", "ib_port", "ib_client_id"),
 	"Chart": ("up_color", "down_color", "background", "axis_background", "show_watermark", "show_ohlcv", "session",
 		"show_session_badge", "show_sessions", "premarket_color", "postmarket_color", "show_volume", "volume_up", "volume_down"),
 	"Lines": ("lines", "plan_style", "order_active_style", "order_inactive_style"),
@@ -86,9 +87,11 @@ def _ny(ts: datetime | None, fmt: str = "%H:%M:%S") -> str:
 
 
 class BrackfastApp:
-	def __init__(self, session: Session, settings: settings_mod.Settings) -> None:
+	def __init__(self, session: Session, settings: settings_mod.Settings, starter: GatewayStarter | None = None) -> None:
 		self.session = session
 		self.settings = settings
+		self.starter = starter                          # starts the Brackfast Gateway when none runs (None: not ours to)
+		self.starters: list[GatewayStarter] = [starter] if starter is not None else []    # each one stopped at the end
 		self.connected_to = connection(settings)        # what the session's connector was made from
 		self.chart = ChartView(session, settings)
 		self.panel = BracketPanel(session, self.chart, settings)
@@ -210,6 +213,8 @@ class BrackfastApp:
 			imgui.set_next_window_size(self.place[1], imgui.Cond_.always)
 			self.place = None
 		imgui.push_style_var(imgui.StyleVar_.window_padding, imgui.ImVec2(0, 0))
+		if self.starter is not None:                 # the gateway gone for a while: start one again (now and then)
+			self.starter.connection(self.session.connected)
 		imgui.begin("Brackfast Orders###brackfast", None, imgui.WindowFlags_.no_title_bar | imgui.WindowFlags_.no_collapse
 			| imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse)
 		imgui.pop_style_var()
@@ -632,16 +637,27 @@ class BrackfastApp:
 			s.gateway_host = "127.0.0.1"
 		if not s.ib_host.strip():
 			s.ib_host = "127.0.0.1"
+		starter = gateway_starter(s)
+		if starter is not None:
+			starter.ensure()
+			self.starters.append(starter)
+		self.starter = starter
 		if connection(s) != self.connected_to:
 			self.connected_to = connection(s)
 			self.session.switch(make_connector(s))
 			settings_mod.save(s)
 
+	def stop_gateways(self) -> None:
+		"""At the end: a gateway this app started ends once nobody uses it (the gateway's --owner); others stay."""
+		for starter in self.starters:
+			starter.stop()
+		self.starters.clear()
+
 	def _connection_tab(self) -> None:
 		"""The gateway Brackfast connects through: its host and port (IB: also the client id)."""
 		s = self.settings
-		imgui.text_wrapped("Brackfast Orders connects to a gateway running on this computer (or another one in your network). "
-			"Start the gateway and log in there first.")
+		imgui.text_wrapped("Brackfast Orders connects to the Brackfast Gateway on this computer (or another one in your "
+			"network). On this computer it starts the gateway itself when none is running; log in there.")
 		imgui.spacing()
 		w = imgui.get_font_size() * 12
 		kinds = list(GATEWAYS)
@@ -664,6 +680,11 @@ class BrackfastApp:
 				s.ib_port = port
 			else:
 				s.gateway_port = port
+		if not ib:
+			_, s.start_gateway = imgui.checkbox("Start the Brackfast Gateway when it is not running", s.start_gateway)
+			if imgui.is_item_hovered():
+				imgui.set_tooltip("Only on this computer (host 127.0.0.1). The gateway started so ends once no program\n"
+					"uses it any more; a gateway you started yourself is never stopped.")
 		if ib:
 			imgui.set_next_item_width(w)
 			changed, cid = imgui.input_int("Client ID", s.ib_client_id, 0, 0)
@@ -1277,6 +1298,15 @@ def connection(settings: settings_mod.Settings) -> tuple:
 	return ("brackfast-gateway", settings.gateway_host.strip(), settings.gateway_port)
 
 
+def gateway_starter(settings: settings_mod.Settings) -> GatewayStarter | None:
+	"""What starts the Brackfast Gateway when none runs: only for the Brackfast Gateway on this computer, with the
+	setting on (brackfast_gateway.autostart)."""
+	if settings.connector != "brackfast-gateway" or not settings.start_gateway:
+		return None
+	starter = GatewayStarter(settings.gateway_host.strip(), settings.gateway_port, "brackfast-orders")
+	return starter if starter.local else None
+
+
 def make_connector(settings: settings_mod.Settings) -> Connector:
 	kind, host, port, *rest = connection(settings)
 	if kind == "ib-gateway":
@@ -1317,6 +1347,9 @@ def main(argv: list[str] | None = None) -> int:
 		return update_now(restart=not args.no_restart)
 	settings = settings_mod.load()
 	settings_mod.save(settings)
+	starter = gateway_starter(settings)
+	if starter is not None:
+		starter.ensure()                         # none running: started, its own process (the keys stay there)
 	session = Session(make_connector(settings))
 
 	def network() -> None:
@@ -1327,9 +1360,13 @@ def main(argv: list[str] | None = None) -> int:
 
 	thread = threading.Thread(target=network, name="network", daemon=True)
 	thread.start()
-	BrackfastApp(session, settings).run()
-	session.stop()
-	thread.join(timeout=3)
+	app = BrackfastApp(session, settings, starter)
+	try:
+		app.run()
+	finally:
+		session.stop()
+		thread.join(timeout=3)
+		app.stop_gateways()
 	return 0
 
 

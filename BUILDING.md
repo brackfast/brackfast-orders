@@ -10,8 +10,12 @@ Gateway's. Both archives are built on Windows; nothing needs a compiler.
 | Start | `brackfast-orders.cmd` (pythonw: no console window) | `./brackfast-orders`, prints to its terminal |
 | Settings, log | `%APPDATA%\Brackfast Orders` | `~/.config/Brackfast Orders` |
 
-The sibling folder `../brackfast-gateway` must be next to this one: the build copies the gateway's protocol modules
-(`protocol.py`, `search.py`, its LICENSE) from it. ibkrio is part of Brackfast Orders (`ibkrio/`).
+The sibling folder `../brackfast-gateway` must be next to this one: the build copies the whole gateway package from it
+(`brackfast_gateway/`, beside `brackfast_orders/`, with the gateway's LICENSE and USER-README.md as
+`brackfast_gateway/README.txt`), plus `brackfast-gateway.cmd` / `brackfast-gateway` and `LICENSES.txt` (which part is
+under which license). Orders starts that gateway when none runs (`brackfast_gateway.autostart`); in the app's folder
+the gateway reads `%APPDATA%\brackfastgw\config.cfg`. Run `uv sync` in the gateway once for its `_version.py`.
+ibkrio is part of Brackfast Orders (`ibkrio/`).
 
 ```bash
 uv run --no-project tools/build_dist.py               # Windows and Linux
@@ -20,9 +24,10 @@ uv run --no-project tools/build_dist.py --dir         # Windows as the folder di
 uv run --no-project tools/build_dist.py --beta        # the beta's names: dist/brackfast-orders-beta-<version>-...
 ```
 
-- **What is in it:** `brackfast_orders/` and `ibkrio/` as source, `python/` (python-build-standalone 3.13, as uv's, checked
+- **What is in it:** `brackfast_orders/`, `ibkrio/` and `brackfast_gateway/` as source, `python/` (python-build-standalone 3.13, as uv's, checked
   against a pinned SHA-256) with the locked packages from `uv.lock` (wheels for the target platform; imgui_bundle's demos
-  left out), the launcher, `LICENSE.md`, `README.txt`, `THIRD-PARTY-LICENSES.txt`. About 130 MB unpacked.
+  left out), the launchers (Orders, the gateway), `LICENSE.md`, `LICENSES.txt`, `README.txt`, `THIRD-PARTY-LICENSES.txt` (Orders'
+  libraries include all the gateway's). About 130 MB unpacked.
 - **Only in the archive:** `brackfast_orders/_package.py` (`updates.built()`: "Update and restart" works in the package,
   not from the sources) and, with `--beta`, `brackfast_orders/_edition.py`. Both are gitignored.
 - **The Python and the wheels** are downloaded once into `build/cache`.

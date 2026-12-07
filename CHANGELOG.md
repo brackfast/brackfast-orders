@@ -4,6 +4,15 @@ What each version brings, for users. The build writes the section of the version
 `dist/brackfast-orders-<version>-changes.md`, next to the archive (for the website). Add a section `## X.Y.Z`
 before tagging `vX.Y.Z`; the newest comes first.
 
+## Next
+
+- **The Brackfast Gateway comes along**: the download has the Brackfast Gateway in it (brackfast_gateway/, MIT,
+  LICENSES.txt says which part is under which license), and Brackfast Orders starts it when none runs on this
+  computer: no second program to download and start. Its window opens minimized once it has your Alpaca key (the
+  first time it asks for it, or fill it into %APPDATA%\brackfastgw\config.cfg). It ends by itself once Brackfast
+  Orders has closed and no other program uses it; a gateway you started yourself is never stopped. Settings,
+  Connection: "Start the Brackfast Gateway when it is not running" (on).
+
 ## 0.6.2
 
 - **Linux: the window fills its frame.** 0.6.1 could sit smaller and off-center inside a black system window, where

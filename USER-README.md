@@ -2,7 +2,8 @@ Brackfast Orders places bracket orders by clicking into a chart: an entry, a sto
 sized from the dollars you want to risk. It does not talk to your broker directly but through a
 gateway running on your computer:
 
-- Alpaca: the Brackfast Gateway (formerly the Alpaca Gateway; a separate download).
+- Alpaca: the Brackfast Gateway (formerly the Alpaca Gateway). It is in this folder too
+  (brackfast_gateway/), and Brackfast Orders starts it by itself.
 - Interactive Brokers: IB Gateway or TWS, from Interactive Brokers.
 
 Nothing needs to be installed: everything Brackfast Orders needs is in this folder.
@@ -15,13 +16,19 @@ program: make a new one for brackfast-orders.cmd.
 STARTING BRACKFAST
 ------------------
 
-1. Start the gateway and log in there.
-2. Start Brackfast Orders:
+1. Start Brackfast Orders:
    - Windows: double-click brackfast-orders.cmd. The first time, Windows asks whether to run it
      ("The publisher could not be verified"): the file is a short script, and Windows cannot sign
      scripts. Open it in Notepad to see what it starts, then click Run; untick "Always ask" to not
      be asked again.
    - Linux: run ./brackfast-orders in this folder.
+2. When no Brackfast Gateway runs on this computer, Brackfast Orders starts the one in this folder.
+   The first time its window asks for your Alpaca API key (or fill it into config.cfg, see the
+   gateway's guide brackfast_gateway/README.txt; the gateway that comes with Brackfast Orders keeps
+   it in %APPDATA%\brackfastgw\config.cfg). Started so, the gateway's window opens minimized when
+   it has the key, and the gateway ends by itself once Brackfast Orders has closed and no other
+   program (Brackfast Charts) uses it. A gateway you started yourself (brackfast-gateway.cmd) is used
+   as it is and never stopped by Brackfast Orders.
 
 By default Brackfast Orders connects to the Brackfast Gateway's paper account on this computer. To connect
 elsewhere, open Settings (the gear in the title bar), Connection:
@@ -33,6 +40,7 @@ elsewhere, open Settings (the gear in the title bar), Connection:
     IB Gateway       4002 paper, 4001 live
     TWS              7497 paper, 7496 live
 - Client ID (Interactive Brokers only): Brackfast Orders' id at IB, 31 by default.
+- Start the Brackfast Gateway when it is not running (on by default; this computer only).
 
 Click Connect, or close Settings: Brackfast Orders connects there and remembers it.
 

@@ -9,11 +9,14 @@
 brackfast-orders[-beta]/:
 
 	brackfast-orders.cmd / brackfast-orders     the launcher (double-click)
-	brackfast_orders/, ibkrio/                  Brackfast Orders, as Python source: what is in the repository
+	brackfast-gateway.cmd / brackfast-gateway   the Brackfast Gateway on its own (Orders starts it when none runs)
+	brackfast_orders/, ibkrio/                  Brackfast Orders, as Python source: what is in the repository (FSL)
+	brackfast_gateway/                          the Brackfast Gateway, as Python source, from ../brackfast-gateway
+	                                            (MIT: brackfast_gateway/LICENSE; its guide brackfast_gateway/README.txt)
 	python/                                     a standalone Python (python-build-standalone, as uv's) with the
-	                                            dependencies in its site-packages (versions from uv.lock), and the
-	                                            Brackfast Gateway's protocol modules (brackfast_gateway: protocol, search)
-	LICENSE.md, README.txt                      README.txt: USER-README.md (for users)
+	                                            dependencies in its site-packages (versions from uv.lock; the
+	                                            gateway's are Orders' too)
+	LICENSE.md, LICENSES.txt, README.txt        Orders' license; which part is under which license; USER-README.md
 	THIRD-PARTY-LICENSES.txt                    the notices and license texts of what it ships with (about.py)
 
 No compiled program (until 2026-11-30 a Nuitka build, tools/build_exe.py): what runs is the code on GitHub. Both
@@ -46,8 +49,7 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GATEWAY = ROOT.parent / "brackfast-gateway"              # the editable dependency: its protocol modules are shipped
-GATEWAY_MODULES = ("__init__.py", "_version.py", "protocol.py", "search.py")
+GATEWAY = ROOT.parent / "brackfast-gateway"              # the editable dependency: shipped whole, next to Orders
 CACHE = ROOT / "build" / "cache"
 NAME = "brackfast-orders"
 OWN = ("brackfast_orders", "ibkrio")                     # our packages, as source
@@ -80,6 +82,26 @@ WINDOWS_LAUNCHER = """@echo off
 rem Starts Brackfast Orders with the Python in this folder; pythonw: no console window stays open.
 cd /d "%~dp0"
 start "" "%~dp0python\\pythonw.exe" -E -s -m brackfast_orders %*
+"""
+GATEWAY_WINDOWS_LAUNCHER = """@echo off
+rem Starts the Brackfast Gateway with the Python in this folder (Brackfast Orders starts it by itself when none runs).
+cd /d "%~dp0"
+start "" "%~dp0python\\pythonw.exe" -E -s -m brackfast_gateway %*
+"""
+GATEWAY_LINUX_LAUNCHER = """#!/bin/sh
+# Starts the Brackfast Gateway with the Python in this folder (Brackfast Orders starts it by itself when none runs).
+cd "$(dirname "$(readlink -f "$0")")" || exit 1
+exec ./python/bin/python3 -E -s -m brackfast_gateway "$@"
+"""
+LICENSES = """Which part of this folder is under which license
+================================================
+
+brackfast_orders/     Brackfast Orders: Functional Source License, Version 1.1, MIT Future License
+                      (FSL-1.1-MIT): LICENSE.md. Source available, not open source; each version
+                      becomes MIT two years after its release.
+brackfast_gateway/    The Brackfast Gateway: MIT License, brackfast_gateway/LICENSE.
+python/               Python and the libraries both use: each under its own license, their notices
+                      and license texts in THIRD-PARTY-LICENSES.txt.
 """
 LINUX_LAUNCHER = """#!/bin/sh
 # Starts Brackfast Orders with the Python in this folder.
@@ -167,7 +189,7 @@ def download(url: str, sha256: str) -> Path:
 
 def install_packages(target: dict, out: Path) -> None:
 	"""The locked dependencies (uv.lock) for the target platform into ``out``: wheels only. The Brackfast Gateway (an
-	editable path dependency) is left out of them: its protocol modules are copied instead (``gateway_modules``)."""
+	editable path dependency) is left out of them: its source is copied instead (``gateway_files``)."""
 	req = out.parent / "requirements.txt"
 	subprocess.run(["uv", "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project", "-o", str(req)],
 		cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
@@ -178,14 +200,19 @@ def install_packages(target: dict, out: Path) -> None:
 	shutil.rmtree(out / "bin", ignore_errors=True)               # console scripts with this machine's paths
 
 
-def gateway_modules() -> dict[str, bytes]:
-	"""brackfast_gateway's modules Brackfast Orders imports (the protocol and the symbol search) and its license."""
+def gateway_files() -> dict[str, bytes]:
+	"""The Brackfast Gateway beside Orders: its package as source (Orders imports the protocol, the symbol search and
+	autostart from it, and starts it as ``-m brackfast_gateway``), its license and its users' guide. In the app's
+	folder it finds config.cfg in %APPDATA%/brackfastgw (gateway.app.inside_app)."""
 	pkg = GATEWAY / "brackfast_gateway"
-	missing = [m for m in GATEWAY_MODULES if not (pkg / m).is_file()]
-	if missing:
-		sys.exit(f"{pkg}: {', '.join(missing)} missing (run uv sync there for _version.py)")
-	files = {f"brackfast_gateway/{m}": (pkg / m).read_bytes() for m in GATEWAY_MODULES}
+	if not (pkg / "_version.py").is_file():
+		sys.exit(f"{pkg}: _version.py missing (run uv sync there)")
+	files = {}
+	for p in sorted(pkg.rglob("*")):
+		if p.is_file() and "__pycache__" not in p.parts:
+			files[f"brackfast_gateway/{p.relative_to(pkg).as_posix()}"] = p.read_bytes()
 	files["brackfast_gateway/LICENSE"] = (GATEWAY / "LICENSE").read_bytes()
+	files["brackfast_gateway/README.txt"] = (GATEWAY / "USER-README.md").read_bytes()
 	return files
 
 
@@ -278,8 +305,8 @@ def build(system: str, as_dir: bool) -> Path:
 		packages = Path(tmp) / "site-packages"
 		install_packages(target, packages)
 		writer.tree(packages, target["site_packages"], SKIP_PACKAGES)
-	for name, data in gateway_modules().items():
-		writer.file(f"{target['site_packages']}/{name}", data)
+	for name, data in gateway_files().items():
+		writer.file(name, data)
 	for package in OWN:
 		writer.tree(ROOT / package, package, ("_edition.py", "_package.py"))
 	writer.file("brackfast_orders/_package.py", b"PACKAGE = True              # written by tools/build_dist.py: updates.built()\n")
@@ -289,8 +316,12 @@ def build(system: str, as_dir: bool) -> Path:
 		writer.file(doc, (ROOT / doc).read_bytes())
 	if system == "windows":
 		writer.file("brackfast-orders.cmd", WINDOWS_LAUNCHER.replace("\n", "\r\n").encode())
+		writer.file("brackfast-gateway.cmd", GATEWAY_WINDOWS_LAUNCHER.replace("\n", "\r\n").encode())
+		writer.file("LICENSES.txt", LICENSES.replace("\n", "\r\n").encode())
 	else:
 		writer.file("brackfast-orders", LINUX_LAUNCHER.encode(), 0o755)
+		writer.file("brackfast-gateway", GATEWAY_LINUX_LAUNCHER.encode(), 0o755)
+		writer.file("LICENSES.txt", LICENSES.encode())
 	text = readme(v)
 	writer.file("README.txt", (text.replace("\n", "\r\n") if system == "windows" else text).encode())
 	# the libraries' notices and license texts (Dear ImGui, GLFW and the fonts have no files of their own in
