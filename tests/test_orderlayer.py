@@ -6,12 +6,20 @@ from imgui_bundle import imgui, implot
 
 from brackfast_gateway.protocol import Account, BarData, Order, Position, Quote, Status, Welcome
 
+import pytest
+
+from brackfast_orders import bracket
 from brackfast_orders.chart import ChartView
 from brackfast_orders.orderlayer import OrderLayer
 from brackfast_orders.panel import BracketPanel
 from brackfast_orders.partial import PartialWatch
 from brackfast_orders.session import Session
 from brackfast_orders.settings import Settings
+
+
+@pytest.fixture(autouse=True)
+def every_bracket_own(monkeypatch):
+	monkeypatch.setattr(bracket, "own", lambda order_id: True)     # (the short ids "b1": this program's)
 
 
 def _session() -> Session:
@@ -134,3 +142,32 @@ def test_a_take_profit_dragged_by_its_label_is_replaced():
 	_frames(draw, 10)
 	moves = [c for c in sent if isinstance(c, ReplaceOrder)]
 	assert len(moves) == 1 and moves[0].id == "b1.tp" and moves[0].limit_price < 110.0, sent
+
+
+def test_shown_only_no_x_and_no_drag():
+	s = _session()
+	sent: list = []
+	s.send = sent.append
+	chart = ChartView(s, Settings())
+	chart.layer.trading = False
+	chart.show("F", "5m")
+	t0 = datetime.now(timezone.utc) - timedelta(minutes=5 * 60)
+	chart.series.set_history([BarData(t0 + timedelta(minutes=5 * i), 100.0, 102.0, 98.0, 101.0, 1000.0) for i in range(60)],
+		datetime.now(timezone.utc))
+	box: list = []
+
+	def draw(frame: int) -> None:
+		io = imgui.get_io()
+		if box:
+			(x0, y0), (x1, y1) = box[0]
+			io.add_mouse_pos_event((x0 + x1) / 2, (y0 + y1) / 2 + (40 if frame >= 6 else 0))
+			io.add_mouse_button_event(0, 4 <= frame < 8)
+		with s.lock:
+			chart.draw(imgui.ImVec2(900, 600))
+		if not box:
+			box.extend(((a.x, a.y), (b.x, b.y)) for owner, a, b in chart.layer._label_owners_now if owner == "b1.tp")
+
+	_frames(draw, 10)
+	from brackfast_orders.account import is_trading
+	assert box and not [c for c in sent if is_trading(c)] and chart.close_request is None   # the line was there
+	assert not chart.layer.can_act

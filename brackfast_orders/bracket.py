@@ -259,9 +259,18 @@ def fmt_offset(value: float, percent: bool) -> str:
 	return f"{value:g}%" if percent else f"{value:.2f}"
 
 
+ID_PREFIX = "bf"                 # this program's order ids (Brackfast Charts sets "bc"): what runs on its own (Cancel
+                                 # Partial) acts on brackets of its own prefix only
+
+
 def new_id() -> str:
-	"""Order id, unique across runs: bf-<ms since epoch>-<n>."""
-	return f"bf-{int(time.time() * 1000)}-{next(_ids)}"
+	"""Order id, unique across runs: <prefix>-<ms since epoch>-<n> (bf-...: Brackfast Orders', bc-...: Charts')."""
+	return f"{ID_PREFIX}-{int(time.time() * 1000)}-{next(_ids)}"
+
+
+def own(order_id: str) -> bool:
+	"""An order id of this program (its prefix)."""
+	return order_id.startswith(ID_PREFIX + "-")
 
 
 def commands(p: Plan, symbol: str, *, tif: str = "day") -> list[SubmitBracket]:

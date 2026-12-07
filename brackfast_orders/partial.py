@@ -155,6 +155,8 @@ class PartialWatch:
 			return []
 		out = []
 		for b in brackets(self.session.orders.values(), symbol):
+			if not bracket.own(b.entry.id):
+				continue                         # another program's bracket (Brackfast Charts' / Orders'): its line there
 			level = self.level(b)
 			if level is not None and not self._skip(b):
 				out.append((b, level))
@@ -185,7 +187,7 @@ class PartialWatch:
 		watch = {job.bracket.entry.symbol for job in self.jobs.values()}
 		if self.pct() > 0 and session.ready:
 			for b in brackets(session.orders.values()):
-				if not b.partly_filled or self._skip(b):
+				if not b.partly_filled or self._skip(b) or not bracket.own(b.entry.id):
 					continue
 				watch.add(b.entry.symbol)
 				level = self.level(b)

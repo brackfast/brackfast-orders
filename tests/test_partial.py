@@ -4,8 +4,16 @@ from datetime import datetime, timezone
 
 from brackfast_gateway.protocol import CancelOrder, Order, Quote, SubmitOco
 
-from brackfast_orders import partial
+import pytest
+
+from brackfast_orders import bracket, partial
 from brackfast_orders.partial import PartialWatch
+
+
+@pytest.fixture(autouse=True)
+def every_bracket_own(monkeypatch):
+	"""The tests' short ids ("b1") count as this program's (test_another_programs_bracket_is_left_alone: not)."""
+	monkeypatch.setattr(bracket, "own", lambda order_id: not order_id.startswith("bc-"))
 
 NOW = datetime(2026, 11, 27, 15, tzinfo=timezone.utc)
 
@@ -293,3 +301,20 @@ def test_a_brackets_orders_stay_on_their_sides_while_dragged():
 	assert OrderLayer._bounds(chart, s.orders["s1.sl"]) == (50.01, math.inf)
 	s.put(id="b1", role="entry", limit_price=100.0, status="filled", filled_qty=10)
 	assert OrderLayer._bounds(chart, s.orders["b1.sl"]) == (-math.inf, math.inf)   # filled: the exits anywhere
+
+
+def test_another_programs_bracket_is_left_alone(monkeypatch):
+	"""Brackfast Charts' bracket (bc-...) in Brackfast Orders: no line, no cancel (docs/orders.md, both programs)."""
+	s = FakeSession()
+	s.put(id="bc-1", role="entry", limit_price=100.0, filled_qty=4, leg_ids=["bc-1.tp", "bc-1.sl"])
+	s.put(id="bc-1.tp", side="sell", role="take_profit", parent_id="bc-1", limit_price=110.0, status="held")
+	s.put(id="bc-1.sl", side="sell", type="stop", role="stop_loss", parent_id="bc-1", stop_price=95.0, status="held")
+	s.quote(109.0, 109.02)
+	w = PartialWatch(s, lambda: 50.0)
+	assert w.levels("SPY") == []
+	w.advance()
+	assert not s.sent and not w.jobs
+	monkeypatch.setattr(bracket, "ID_PREFIX", "bc")
+	monkeypatch.undo()
+	assert bracket.own("bf-1-2") and not bracket.own("bc-1-2")
+	assert bracket.new_id().startswith("bf-")

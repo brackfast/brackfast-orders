@@ -157,6 +157,8 @@ class BracketPanel:
 		self._split: SplitJob | None = None              # a Split Bracket under way
 		self.partial = None                              # Cancel Partial's PartialWatch (the app's)
 		self.center: imgui.ImVec2 | None = None          # Brackfast Orders' window's center (the app's): Confirm opens there
+		self.named = False                               # the heading names the symbol ("Bracket AAPL": Brackfast Charts,
+		                                                 # whose panel serves several charts)
 
 	def draw(self) -> None:
 		s, chart = self.settings, self.chart
@@ -167,7 +169,7 @@ class BracketPanel:
 		chart.r_multiple = s.r_multiple
 		self._advance_split()
 		symbol = chart.symbol
-		imgui.text("Bracket")
+		imgui.text(f"Bracket {symbol}" if self.named and symbol else "Bracket")
 		self._hotkeys()
 		imgui.separator()
 

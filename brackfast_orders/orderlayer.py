@@ -49,6 +49,8 @@ class OrderLayer:
 		self.r_multiple = 2.0                              # set by the panel from the settings
 		self.close_request: tuple[list, str, bool] | None = None   # (commands, question, ask first): the panel sends them
 		self.partial: partial.PartialWatch | None = None   # Cancel Partial's levels (the app's)
+		self.trading = True                                # off: shown only, no x, no drags (Brackfast Charts without
+		                                                   # orders allowed)
 		self.tool_hovered = False                          # an order line / level under the mouse: it drags, not the chart
 		self.close_hovered = False                         # an x on a label under the mouse: it clicks, not the chart
 		self.dragging_level = False                        # an entry / stop level held
@@ -72,6 +74,11 @@ class OrderLayer:
 	@property
 	def symbol(self) -> str:
 		return self.host.symbol
+
+	@property
+	def can_act(self) -> bool:
+		"""An x clicked or a line dropped can do something: trading on and the session ready."""
+		return self.trading and self.session.ready
 
 	@property
 	def holding(self) -> bool:
@@ -189,7 +196,7 @@ class OrderLayer:
 		line = self.settings.line("position_long" if p.qty > 0 else "position_short")
 		pnl_color = self.host.pnl_color(pnl >= 0)
 		lead = (f"{pnl:+,.2f}", pnl_color) if self.settings.show_position_pl else None
-		if self.hline(p.avg_price, line, label=f"{p.qty:g}", closable=self.session.ready, lead=lead):
+		if self.hline(p.avg_price, line, label=f"{p.qty:g}", closable=self.can_act, lead=lead):
 			self.close_request = ([ClosePosition(symbol=self.symbol)],
 				f"Close the {self.symbol} position ({p.qty:g}) at market?", self.settings.confirm_close)
 
@@ -219,7 +226,7 @@ class OrderLayer:
 			line = msgspec.structs.replace(line, style=style)
 			kind = {"take_profit": "TP", "stop_loss": "SL"}.get(o.role) or o.type.replace("_", " ").title()
 			label = f"{kind} {o.qty - o.filled_qty:g}"
-			if self.hline(price, line, label=label, closable=self.session.ready, outlined=True, owner=o.id):
+			if self.hline(price, line, label=label, closable=self.can_act, outlined=True, owner=o.id):
 				self.close_request = ([CancelOrder(id=o.id)], f"Cancel {label} {self.symbol} @ {fmt_price(price)}?",
 					self.settings.confirm_cancel)
 			# a stop limit's limit: a line of its own; moved along while the stop is dragged (as that replace does),
@@ -293,7 +300,7 @@ class OrderLayer:
 				continue
 			if line.show:
 				self._partial_link(level, target, label, line, right, tagged)
-			if not line.show or not self.session.ready or self.close_hovered:
+			if not line.show or not self.can_act or self.close_hovered:
 				continue
 			drag = self._drag_y(key, hash(key) & 0x7FFFFFFF, level)
 			if drag is None:
@@ -372,7 +379,7 @@ class OrderLayer:
 	def _drag_limit(self, o: Order, limit: float, stop: float) -> None:
 		"""The drag line on a stop limit's limit line: dropped, the limit alone is replaced (not past the stop: at
 		or above it for a buy, at or below it for a sell)."""
-		if not self.session.ready:
+		if not self.can_act:
 			return
 		lk = f"{o.id}#limit"
 		drag = self._drag_y(lk, hash(lk) & 0x7FFFFFFF, limit)
@@ -420,7 +427,7 @@ class OrderLayer:
 
 	def _drag_order(self, o: Order, price: float) -> None:
 		"""An invisible drag line on the order line: grab area and cursor come from implot."""
-		if not self.session.ready or o.type == "market":
+		if not self.can_act or o.type == "market":
 			return
 		drag = self._drag_y(o.id, hash(o.id) & 0x7FFFFFFF, price)
 		if drag is None:
@@ -557,6 +564,8 @@ class OrderLayer:
 		return imgui.ImVec4(c.x * 0.6, c.y * 0.6, c.z * 0.6, c.w)
 
 	def _drag_level(self, id: int, price: float) -> float:
+		if not self.trading:
+			return price
 		drag = self._drag_y(f"level{id}", id, price)
 		if drag is None:
 			return price
