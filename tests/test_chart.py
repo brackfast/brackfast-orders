@@ -95,7 +95,8 @@ def test_visible_bars_only_those_partly_in_view():
 def test_a_tag_under_the_mouse_belongs_to_its_own_line():
 	from types import SimpleNamespace
 	from imgui_bundle import imgui
-	from brackfast_orders.chart import GRAB, ChartView
+	from brackfast_orders.chart import GRAB
+	from brackfast_orders.orderlayer import OrderLayer
 	ctx = imgui.create_context()
 	try:
 		io = imgui.get_io()
@@ -103,14 +104,14 @@ def test_a_tag_under_the_mouse_belongs_to_its_own_line():
 		chart = SimpleNamespace(_label_owners=[tag, ("tag:Target", imgui.ImVec2(300, 50), imgui.ImVec2(360, 68))],
 			_tools_held=set())
 		io.mouse_pos = imgui.ImVec2(120, 52)                                  # on the tag, near its top edge
-		assert ChartView._grab(chart, "tp1") == 22                           # its line: grabbed there, as high as the tag
-		assert ChartView._grab(chart, "partial") is None                     # a line behind the tag: left out
+		assert OrderLayer._grab(chart, "tp1") == 22                           # its line: grabbed there, as high as the tag
+		assert OrderLayer._grab(chart, "partial") is None                     # a line behind the tag: left out
 		chart._tools_held = {"partial"}
-		assert ChartView._grab(chart, "partial") == GRAB                     # held: keeps its drag
+		assert OrderLayer._grab(chart, "partial") == GRAB                     # held: keeps its drag
 		io.mouse_pos = imgui.ImVec2(320, 60)                                 # a tag without a drag line (planned target)
-		assert ChartView._grab(chart, "tp1") is None
+		assert OrderLayer._grab(chart, "tp1") is None
 		io.mouse_pos = imgui.ImVec2(500, 60)                                 # no tag: every line as usual
-		assert ChartView._grab(chart, "tp1") == GRAB and ChartView._grab(chart, "partial") == GRAB
+		assert OrderLayer._grab(chart, "tp1") == GRAB and OrderLayer._grab(chart, "partial") == GRAB
 	finally:
 		imgui.destroy_context(ctx)
 

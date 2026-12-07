@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from typing import Callable, Protocol
 
 from imgui_bundle import imgui
 
@@ -11,9 +12,9 @@ from brackfast_gateway.protocol import FINAL, CancelAll, CancelOrder, ClosePosit
 
 from . import bracket, partial, settings as settings_mod
 from .look import button
-from .chart import BUY, SELL, ChartView, fmt_price, rgba
+from .chart import BUY, SELL, fmt_price, rgba
 from .session import Session
-from .settings import Settings
+from .settings import OrderSettings
 
 GREY = rgba("#90A4AE")
 WARN = rgba("#FFB300")
@@ -109,6 +110,22 @@ def clicked_outside() -> bool:
 		| imgui.HoveredFlags_.allow_when_blocked_by_active_item | imgui.HoveredFlags_.allow_when_blocked_by_popup)
 
 
+class Levels(Protocol):
+	"""What the panel needs of a chart (Brackfast Orders' ChartView, Brackfast Charts' levels of a symbol): its symbol,
+	the bracket levels clicked into it, a request from its order lines (an x clicked, a line dropped through the
+	market), and what to do once orders went out."""
+	symbol: str
+	entries: list[float]
+	stop: float | None
+	limit_offsets: dict[int, float]
+	close_request: tuple[list, str, bool] | None
+	r_multiple: float
+
+	def clear_levels(self) -> None: ...
+
+	def orders_sent(self) -> None: ...
+
+
 SPLIT_WAIT = 15.0                              # s: a split's old bracket must be cancelled by then, else nothing is sent
 SPLIT_SECOND = 1.5                             # s: the bracket's other order cancelled too when still working by then
 
@@ -126,10 +143,14 @@ class SplitJob:
 
 
 class BracketPanel:
-	def __init__(self, session: Session, chart: ChartView, settings: Settings) -> None:
+	def __init__(self, session: Session, chart: Levels, settings: OrderSettings,
+			save: Callable[[], None] | None = None) -> None:
 		self.session = session
 		self.chart = chart
 		self.settings = settings
+		# a setting changed in the panel (Risk, R, TIF ...): written at once. Brackfast Orders: its settings file; another
+		# program hands its own
+		self._save = save or (lambda: settings_mod.save(self.settings))
 		self._pending: list | None = None              # commands waiting for the confirmation
 		self._pending_text = ""
 		self._offset_text: str | None = None             # the offset field while it is typed in
@@ -154,7 +175,7 @@ class BracketPanel:
 		changed, risk = imgui.input_float("Risk per Trade $", s.risk, 0.0, 0.0, "%.0f")
 		if changed:
 			s.risk = max(1.0, min(risk, s.max_risk))
-			settings_mod.save(s)
+			self._save()
 		if s.risk >= s.max_risk:
 			imgui.same_line()
 			imgui.text_colored(RED, f"max {s.max_risk:,.0f}")
@@ -162,7 +183,7 @@ class BracketPanel:
 		changed, r = imgui.input_float("Target Reward/Risk", s.r_multiple, 0.0, 0.0, "%.2f")
 		if changed:
 			s.r_multiple = max(0.1, min(r, 20.0))
-			settings_mod.save(s)
+			self._save()
 		if s.stop_entries:                                  # Settings: stop orders for entries beyond the price
 			self._offset_field()
 		imgui.set_next_item_width(FIELD_W)
@@ -170,13 +191,13 @@ class BracketPanel:
 		changed, i = imgui.combo("Time in Force", tifs.index(s.tif) if s.tif in tifs else 0, [v.upper() for v in tifs])
 		if changed:
 			s.tif = tifs[i]
-			settings_mod.save(s)
+			self._save()
 		imgui.set_next_item_width(FIELD_W)
 		changed, pct = imgui.input_float("Cancel Partial % TP", s.partial_cancel_pct, 0.0, 0.0,
 			"%.0f" if s.partial_cancel_pct > 0 else "off")
 		if changed:
 			s.partial_cancel_pct = max(0.0, min(pct, 99.0))
-			settings_mod.save(s)
+			self._save()
 		# the field used (a value entered, the same one again, or only Enter in it): the lines removed with their x come
 		# back, at their levels (a new value is for brackets without a level: partial.py). On leaving it, not on an
 		# edit: typed fast, "50" over "50" is no edit for imgui
@@ -508,7 +529,7 @@ class BracketPanel:
 			parsed = bracket.parse_offset(text)
 			if changed and parsed is not None:
 				s.stop_offset, s.offset_percent = round(parsed[0], 4), parsed[1]
-				settings_mod.save(s)
+				self._save()
 		else:
 			self._offset_text = None
 
@@ -522,10 +543,7 @@ class BracketPanel:
 			return
 		flags = imgui.TableFlags_.sizing_fixed_fit | imgui.TableFlags_.borders_inner_h
 		if imgui.begin_table("hotkeys", 2, flags):
-			keyboard = [(key_label(self.settings.hotkey(a)), label) for a, (label, _d) in settings_mod.HOTKEY_ACTIONS.items()
-				if self.settings.hotkey(a)]
-			levels = [(settings_mod.binding_label(self.settings.binding(a)), LEVEL_HINTS[a]) for a in LEVEL_HINTS]
-			for keys, action in keyboard + levels + HOTKEYS:
+			for keys, action in self._hotkey_rows():
 				imgui.table_next_row()
 				imgui.table_next_column()
 				imgui.text_colored(GREY, keys)
@@ -533,6 +551,14 @@ class BracketPanel:
 				imgui.text(action)
 			imgui.end_table()
 		imgui.end_tooltip()
+
+	def _hotkey_rows(self) -> list[tuple[str, str]]:
+		"""The [Hotkeys] tooltip's rows (keys, action): Brackfast Orders' keyboard actions, the level actions, its mouse.
+		Another program's panel gives its own."""
+		keyboard = [(key_label(self.settings.hotkey(a)), label) for a, (label, _d) in settings_mod.HOTKEY_ACTIONS.items()
+			if self.settings.hotkey(a)]
+		levels = [(settings_mod.binding_label(self.settings.binding(a)), LEVEL_HINTS[a]) for a in LEVEL_HINTS]
+		return keyboard + levels + HOTKEYS
 
 	@staticmethod
 	def _side_button(label: str, side: str | None, width: float = BUTTON_W) -> bool:
@@ -628,8 +654,7 @@ class BracketPanel:
 		for cmd in cmds:
 			self.session.send(cmd)
 		if any(isinstance(cmd, (SubmitBracket, SubmitOco)) for cmd in cmds):
-			self.chart.clear_levels()            # the orders' own lines take over
-			self.chart.auto_y = True             # the price axis fitted again: the new orders in view
+			self.chart.orders_sent()             # the levels cleared: the orders' own lines take over
 		for cmd in cmds:
 			self.session.note("info", f"sent {type(cmd).__name__} {getattr(cmd, 'id', '') or getattr(cmd, 'symbol', '')}"
 				.rstrip())

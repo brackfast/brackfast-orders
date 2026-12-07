@@ -119,14 +119,18 @@ def default_lines() -> dict[str, LineStyle]:
 	return {name: msgspec.structs.replace(style) for name, (_, style) in LINES.items()}
 
 
-class Settings(msgspec.Struct, kw_only=True):
-	version: int = VERSION                      # of the defaults the file was written with (load updates older ones)
-	gateway_host: str = "127.0.0.1"             # the Brackfast Gateway
-	gateway_port: int = 4102                    # the Brackfast Gateway's port, paper and live
-	start_gateway: bool = True                  # none running on this computer: start the Brackfast Gateway (autostart)
-	check_updates: bool = True                  # at start: a newer version on the website? (updates.py)
-	symbol: str = "SPY"
-	timeframe: str = "5m"
+# the lines of orders, positions and plans (OrderSettings.lines)
+ORDER_LAYER_LINES = (*ORDER_LINES, "position_long", "position_short", *PLAN_LINES, "partial_cancel")
+
+
+def order_lines() -> dict[str, LineStyle]:
+	return {name: msgspec.structs.replace(LINES[name][1]) for name in ORDER_LAYER_LINES}
+
+
+class OrderSettings(msgspec.Struct, kw_only=True):
+	"""What placing and showing orders needs: the panel, the order layer (orderlayer.py), Cancel Partial. Brackfast
+	Orders' Settings is one (its fields flat in settings.json, as before 2026-12-07); Brackfast Charts keeps one of its
+	own."""
 	risk: float = 100.0                         # dollars per trade (entry to stop, all brackets together)
 	max_risk: float = 500.0                     # the Risk field never goes above this
 	daily_loss_limit: float = 0.0               # $ lost today (equity vs the previous close): no new positions; 0: off
@@ -141,18 +145,44 @@ class Settings(msgspec.Struct, kw_only=True):
 	confirm_cancel: bool = False               # the x on an order's label in the chart: ask before cancelling
 	confirm_close: bool = True                 # the x on the position's label: ask before closing at market
 	warn_marketable: bool = True               # an order line dropped through the market (fills / triggers at once): ask
-	hotkeys: dict[str, str] = msgspec.field(default_factory=lambda: dict(HOTKEY_DEFAULTS))   # action -> imgui key
 	plan_style: str = "dashed"                  # the planned lines (target, entry, stop, stop limit)
 	order_active_style: str = "solid"           # order lines of open / partly filled orders
 	order_inactive_style: str = "dotted"        # order lines of held (a leg waiting) / pending orders
 	link_orders: bool = True                   # a bracket's / an OCO's order lines joined near the price axis
-	bottom_height: float = 285.0                # the Positions / Orders / Log tabs (the bar above them moves it)
 	level_bindings: dict[str, LevelBinding] = msgspec.field(default_factory=lambda: default_bindings())
 	max_entries: int = 4                       # entry levels at most (SHIFT+Click); then the nearest one moves
 	stop_entries: bool = True                  # entry levels beyond the price as stop orders (off: such levels no orders)
 	offset_percent: bool = False               # stop_offset is a percentage of the risk per share, else dollars
 	stop_offset: float = 0.05                  # stop entries (levels beyond the price): stop limit this far beyond
 	                                           # the stop ($); 0: plain stop
+	# the order, position and planned lines (the chart's other lines: Settings.lines)
+	lines: dict[str, LineStyle] = msgspec.field(default_factory=lambda: order_lines())
+
+	def line(self, name: str) -> LineStyle:
+		"""The style of a chart line (the default one if the settings file has none)."""
+		style = self.lines.get(name)
+		if style is None:
+			style = self.lines[name] = default_lines()[name]
+		return style
+
+	def binding(self, action: str) -> LevelBinding:
+		"""How a level action is set on the chart (the default one if the settings file has none)."""
+		b = self.level_bindings.get(action)
+		if b is None:
+			b = self.level_bindings[action] = default_bindings()[action]
+		return b
+
+
+class Settings(OrderSettings, kw_only=True):
+	version: int = VERSION                      # of the defaults the file was written with (load updates older ones)
+	gateway_host: str = "127.0.0.1"             # the Brackfast Gateway
+	gateway_port: int = 4102                    # the Brackfast Gateway's port, paper and live
+	start_gateway: bool = True                  # none running on this computer: start the Brackfast Gateway (autostart)
+	check_updates: bool = True                  # at start: a newer version on the website? (updates.py)
+	symbol: str = "SPY"
+	timeframe: str = "5m"
+	hotkeys: dict[str, str] = msgspec.field(default_factory=lambda: dict(HOTKEY_DEFAULTS))   # action -> imgui key
+	bottom_height: float = 285.0                # the Positions / Orders / Log tabs (the bar above them moves it)
 	# chart look ("#RRGGBB" or "#RRGGBBAA")
 	up_color: str = "#2ED73F"                   # candles closing above their open
 	down_color: str = "#DB2926"
@@ -169,20 +199,6 @@ class Settings(msgspec.Struct, kw_only=True):
 	volume_up: str = "#2ED73F"                  # volume bars of candles closing above their open
 	volume_down: str = "#DB2926"
 	lines: dict[str, LineStyle] = msgspec.field(default_factory=lambda: default_lines())
-
-	def line(self, name: str) -> LineStyle:
-		"""The style of a chart line (the default one if the settings file has none)."""
-		style = self.lines.get(name)
-		if style is None:
-			style = self.lines[name] = default_lines()[name]
-		return style
-
-	def binding(self, action: str) -> LevelBinding:
-		"""How a level action is set on the chart (the default one if the settings file has none)."""
-		b = self.level_bindings.get(action)
-		if b is None:
-			b = self.level_bindings[action] = default_bindings()[action]
-		return b
 
 	def hotkey(self, action: str) -> str:
 		"""The key of a keyboard action (an imgui.Key member name, "" = none), the default one if unset."""

@@ -259,37 +259,37 @@ def test_the_level_moves_along_with_the_take_profit_keeping_its_percentage():
 
 def test_a_take_profit_moved_so_that_its_level_acts_at_once_asks_first():
 	from types import SimpleNamespace
-	from brackfast_orders.chart import ChartView
+	from brackfast_orders.orderlayer import OrderLayer
 	s = FakeSession()
 	long_bracket(s, filled=4, status="partially_filled")      # 100 -> 110, 50 %: 105
 	w, clock = watch(s)
 	chart = SimpleNamespace(partial=w, session=s)
 	s.quote(104.0, 104.05)
 	tp = s.orders["b1.tp"]
-	why = ChartView._partial_moves_into_price(chart, tp, 107.0)    # its level along to 103.50: the bid above it
+	why = OrderLayer._partial_moves_into_price(chart, tp, 107.0)    # its level along to 103.50: the bid above it
 	assert "moves along to 103.50" in why and "4 of 10" in why
-	assert ChartView._partial_moves_into_price(chart, tp, 112.0) == ""        # 106: not reached
-	assert ChartView._partial_moves_into_price(chart, s.orders["b1.sl"], 90.0) == ""   # not a take profit
+	assert OrderLayer._partial_moves_into_price(chart, tp, 112.0) == ""        # 106: not reached
+	assert OrderLayer._partial_moves_into_price(chart, s.orders["b1.sl"], 90.0) == ""   # not a take profit
 	long_bracket(s2 := FakeSession())                                          # nothing filled: nothing would happen
 	s2.quote(104.0, 104.05)
 	chart2 = SimpleNamespace(partial=watch(s2)[0], session=s2)
-	assert ChartView._partial_moves_into_price(chart2, s2.orders["b1.tp"], 107.0) == ""
+	assert OrderLayer._partial_moves_into_price(chart2, s2.orders["b1.tp"], 107.0) == ""
 
 
 def test_a_brackets_orders_stay_on_their_sides_while_dragged():
 	import math
 	from types import SimpleNamespace
-	from brackfast_orders.chart import ChartView
+	from brackfast_orders.orderlayer import OrderLayer
 	s = FakeSession()
 	long_bracket(s)                                          # entry 100, take profit 110, stop loss 95
 	chart = SimpleNamespace(session=s)
-	assert ChartView._bounds(chart, s.orders["b1"]) == (95.01, 109.99)      # the entry between its legs
-	assert ChartView._bounds(chart, s.orders["b1.sl"]) == (-math.inf, 99.99)  # the stop loss below the entry
-	assert ChartView._bounds(chart, s.orders["b1.tp"]) == (100.01, math.inf)  # the take profit above it
+	assert OrderLayer._bounds(chart, s.orders["b1"]) == (95.01, 109.99)      # the entry between its legs
+	assert OrderLayer._bounds(chart, s.orders["b1.sl"]) == (-math.inf, 99.99)  # the stop loss below the entry
+	assert OrderLayer._bounds(chart, s.orders["b1.tp"]) == (100.01, math.inf)  # the take profit above it
 	s.put(id="s1", role="entry", side="sell", limit_price=50.0, status="open")
 	s.put(id="s1.tp", role="take_profit", limit_price=45.0, parent_id="s1", status="held")
 	s.put(id="s1.sl", role="stop_loss", type="stop", stop_price=52.0, parent_id="s1", status="held")
-	assert ChartView._bounds(chart, s.orders["s1"]) == (45.01, 51.99)        # a short: above its take profit, below its stop
-	assert ChartView._bounds(chart, s.orders["s1.sl"]) == (50.01, math.inf)
+	assert OrderLayer._bounds(chart, s.orders["s1"]) == (45.01, 51.99)        # a short: above its take profit, below its stop
+	assert OrderLayer._bounds(chart, s.orders["s1.sl"]) == (50.01, math.inf)
 	s.put(id="b1", role="entry", limit_price=100.0, status="filled", filled_qty=10)
-	assert ChartView._bounds(chart, s.orders["b1.sl"]) == (-math.inf, math.inf)   # filled: the exits anywhere
+	assert OrderLayer._bounds(chart, s.orders["b1.sl"]) == (-math.inf, math.inf)   # filled: the exits anywhere

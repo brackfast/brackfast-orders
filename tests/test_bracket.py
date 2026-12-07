@@ -337,16 +337,17 @@ def test_triggers_now():
 def test_chart_triggers_now_not_for_legs_of_a_working_entry():
 	from brackfast_gateway.protocol import Quote
 	from datetime import datetime, timezone
-	from brackfast_orders.chart import ChartView
-	chart = ChartView.__new__(ChartView)
+	from types import SimpleNamespace
+	from brackfast_orders.orderlayer import OrderLayer
+	chart = SimpleNamespace()
 	entry = _order("e1", "buy", "entry", 5, limit=169.0)
 	tp = _order("e1.tp", "sell", "take_profit", 5, "e1", "held", limit=170.0)
 	chart.session = _FakeSession([entry, tp], 0)
 	chart.session.quotes = {"F": Quote(symbol="F", ts=datetime.now(timezone.utc), bid=169.40, bid_size=1, ask=169.42, ask_size=1)}
-	assert chart._triggers_now(tp, 168.0) == ""                              # waits for its entry
+	assert OrderLayer.triggers_now(chart, tp, 168.0) == ""                              # waits for its entry
 	chart.session.orders["e1"] = _order("e1", "buy", "entry", 5, status="filled", limit=169.0)
-	assert "fill at once" in chart._triggers_now(tp, 168.0)
-	assert "fill at once" in chart._triggers_now(entry, 170.0)               # a buy entry dragged above the ask
+	assert "fill at once" in OrderLayer.triggers_now(chart, tp, 168.0)
+	assert "fill at once" in OrderLayer.triggers_now(chart, entry, 170.0)               # a buy entry dragged above the ask
 
 
 def test_entries_on_both_sides_of_the_current_price():

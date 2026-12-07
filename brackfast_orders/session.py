@@ -9,41 +9,27 @@ from __future__ import annotations
 import asyncio
 import itertools
 import logging
-import re
 import threading
 import time
 from collections import deque
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from brackfast_gateway.protocol import (
-	FINAL, Account, Assets, Bar, Bars, Event, Fill, GetAssets, GetBars, Order, Position, Quote, Reply, SearchSymbols,
-	Status, Subscribe, Symbols, Unsubscribe, Welcome,
+	Assets, Bar, Bars, Event, GetAssets, GetBars, Quote, SearchSymbols, Status, Subscribe, Symbols, Unsubscribe, Welcome,
 )
 
 from . import edition, redact
+from .account import AccountState
 from .connectors import Connector
 from .series import Series, lookback_limit, timeframe_seconds
 from .symbols import SEARCH_LIMIT, AssetSearch
 
 log = logging.getLogger("brackfast_orders")
-NY = ZoneInfo("America/New_York")
 SEARCH_PAUSE = 0.15                              # s typing paused before a symbol search goes to the gateway
 SEARCH_KEEP = 200                                # symbol searches' answers kept
-OPENING = ("SubmitBracket", "SubmitOrder")      # commands that can open a position (the daily loss limit)
 FIRST_BARS = 400                                 # bars of the first load: a screenful, quick; the rest follows
-
-
-NO_REASON = "no reason given"
-
-
-def _reason(text: str) -> str:
-	"""A broker's rejection text, readable: IB's "Order rejected - reason:" and its HTML line breaks taken out."""
-	text = re.sub(r"<br\s*/?>", " ", text or "", flags=re.I)
-	text = re.sub(r"^\s*Order rejected\s*-\s*reason:\s*", "", text, flags=re.I)
-	return " ".join(text.split())
 
 
 def _now() -> datetime:
@@ -57,7 +43,9 @@ class LogLine:
 	text: str
 
 
-class Session:
+class Session(AccountState):
+	"""The account's part (orders, positions, the account, the checks before a trading command): account.py."""
+
 	def __init__(self, connector: Connector) -> None:
 		self.connector = connector
 		self.refused = ""                        # a live account (paper only, edition.py): why nothing of it is shown or sent
@@ -68,9 +56,7 @@ class Session:
 		self.connection_text = "connecting ..."
 		self.welcome: Welcome | None = None
 		self.status: Status | None = None
-		self.account: Account | None = None
-		self.positions: dict[str, Position] = {}
-		self.orders: dict[str, Order] = {}
+		self.init_account()
 		self.quotes: dict[str, Quote] = {}
 		self.log: deque[LogLine] = deque(maxlen=1000)
 		self.series: dict[tuple[str, str], Series] = {}
@@ -78,12 +64,6 @@ class Session:
 		self._watched: set[str] = set()          # symbols subscribed without a chart (watch: Cancel Partial's quotes)
 		self._requests: dict[int, tuple[str, str]] = {}
 		self._request_ids = itertools.count(1)
-		self.replies: dict[str, Reply] = {}      # newest reply per order id / symbol
-		self.refused_moves: dict[str, float] = {}    # order id -> when a ReplaceOrder for it was refused (monotonic)
-		self.alerts: dict[str, str] = {}         # order id -> why it was refused / rejected (the UI shows, then clears)
-		self._sent: set[str] = set()             # ids of the orders submitted in this run: their rejections are shown
-		self.daily_loss_limit = 0.0              # dollars (the settings); 0: none
-		self._loss_hit: tuple[date, float] | None = None    # (New York day, limit) when the limit was reached
 		self.assets: list | None = None          # GetAssets' answer: the symbol boxes' list (None: not asked / answered)
 		self._assets_asked: object = None        # the Welcome they were asked under (once per connection)
 		self._search = AssetSearch()
@@ -181,39 +161,6 @@ class Session:
 		return self.assets is None and self.has_assets
 
 	@property
-	def environment(self) -> str:
-		return self.welcome.environment if self.welcome is not None and self.connected else ""
-
-	@property
-	def open_blocked(self) -> str:
-		"""Why new positions can't be opened on this account ("" when they can): the daily loss limit reached."""
-		return self.loss_blocked()
-
-	@property
-	def day_pl(self) -> float | None:
-		"""The account's profit / loss today: its equity against the previous close (None: not known)."""
-		a = self.account
-		if not self.connected or a is None or a.last_equity <= 0:
-			return None
-		return a.equity - a.last_equity
-
-	def loss_blocked(self, today: date | None = None) -> str:
-		"""Why the daily loss limit blocks new positions ("" when it does not). Reached once, it holds for the rest
-		of the New York day, even if the loss shrinks again; a changed limit is looked at anew."""
-		limit = self.daily_loss_limit
-		if limit <= 0:
-			return ""
-		today = today or datetime.now(NY).date()
-		pl = self.day_pl
-		if pl is not None and pl <= -limit and self._loss_hit != (today, limit):
-			self._loss_hit = (today, limit)
-			self.note("warning", f"daily loss limit reached: {pl:+,.2f} today (limit {limit:,.0f}); no new positions "
-				"until tomorrow")
-		if self._loss_hit == (today, limit):
-			return f"Daily loss limit {limit:,.0f} reached: no new positions today (exits still go)"
-		return ""
-
-	@property
 	def ready(self) -> bool:
 		return self.connected and self.status is not None and self.status.state == "ready"
 
@@ -222,24 +169,11 @@ class Session:
 	def send(self, command: Any) -> None:
 		if self.loop is None:
 			return
-		name = type(command).__name__
 		data = isinstance(command, (GetBars, GetAssets, SearchSymbols, Subscribe, Unsubscribe))
-		if self.refused or not data and self.environment != "paper":
-			if not data:                         # data: requested again after the next Welcome
-				why = self.refused or f"{edition.PAPER_ONLY}: not connected to a paper account"
-				if hasattr(command, "id"):
-					with self.lock:
-						self.alerts[command.id] = f"not sent: {why}"
-				self.note("error", f"{name} not sent: {why}")
+		if data and self.refused:
+			return                               # data: requested again after the next Welcome
+		if not data and self.trading_refused(command, self.refused):
 			return
-		if name in OPENING and (why := self.loss_blocked()):
-			with self.lock:
-				self.alerts[command.id] = f"not sent: {why}"
-			self.note("error", f"{name} {command.id} not sent: {why}")
-			return
-		if name.startswith("Submit"):
-			with self.lock:
-				self._sent.add(command.id)
 		self.loop.call_soon_threadsafe(self._send, command)
 
 	def _send(self, command: Any) -> None:
@@ -325,9 +259,6 @@ class Session:
 
 	# -- views for the UI (call with the lock held) -----------------------------------------
 
-	def working_orders(self, symbol: str | None = None) -> list[Order]:
-		return [o for o in self.orders.values() if o.status not in FINAL and (symbol is None or o.symbol == symbol)]
-
 	def price(self, symbol: str, side: str) -> float | None:
 		"""Price for a market entry: the ask for a buy, the bid for a sell, else the last close."""
 		q = self.quotes.get(symbol)
@@ -349,9 +280,7 @@ class Session:
 			if not connected:
 				# the state belongs to the gateway: gone with it, sent again after a reconnect
 				self.status = None
-				self.account = None
-				self.positions.clear()
-				self.orders.clear()
+				self.clear_account()
 				self.quotes.clear()
 				# the charts too: their bars would stand still (and miss what happens meanwhile); Welcome requests
 				# the history again
@@ -365,6 +294,8 @@ class Session:
 		with self.lock:
 			if self.refused and not isinstance(m, (Welcome, Status, Event)):
 				return                               # nothing of a live account (paper only)
+			if self.account_message(m):
+				return
 			match m:
 				case Bar():
 					for key, series in self.series.items():
@@ -372,21 +303,6 @@ class Session:
 							series.add(m)
 				case Quote():
 					self.quotes[m.symbol] = m
-				case Order():
-					old = self.orders.get(m.id)
-					self.orders[m.id] = m
-					# rejected, or its reason after the status (IB sends it a moment later)
-					if m.status == "rejected" and (old is None or old.status != "rejected" or (m.reason and not old.reason)):
-						self._rejected(m.id, f"{m.side} {m.qty:g} {m.symbol} {m.type.replace('_', ' ')} "
-							f"({m.role.replace('_', ' ')})" if m.role != "simple" else
-							f"{m.side} {m.qty:g} {m.symbol} {m.type.replace('_', ' ')}", _reason(m.reason) or NO_REASON)
-				case Position():
-					if m.qty == 0:
-						self.positions.pop(m.symbol, None)
-					else:
-						self.positions[m.symbol] = m
-				case Account():
-					self.account = m
 				case Status():
 					self.status = m
 				case Bars():
@@ -402,18 +318,6 @@ class Session:
 							self._request(series, more=True)    # the rest, in the background
 						if m.text:
 							self.note("warning", f"bars {m.symbol} {m.timeframe}: {m.text}")
-				case Fill():
-					self.note("info", f"fill: {m.side} {m.qty:g} {m.symbol} @ {m.price:g} ({m.role})")
-				case Reply():
-					self.replies[m.id] = m
-					if not m.ok:
-						if m.command.startswith("submit"):
-							self._rejected(m.id, m.command.replace("submit_", "").replace("_", " ") + " " + m.id, m.text,
-								"refused")
-						else:
-							self.note("warning", f"{m.command} {m.id} refused: {m.text}")
-						if m.command == "replace_order":
-							self.refused_moves[m.id] = time.monotonic()    # the chart's line back to the order's price
 				case Event():
 					if m.level != "info" and (not m.client or m.client == self.connector_client):
 						self.note(m.level, f"gateway: {m.text}")
@@ -431,30 +335,18 @@ class Session:
 				case Welcome():
 					self._welcome(m)
 
-	def _rejected(self, order_id: str, what: str, why: str, word: str = "rejected") -> None:
-		"""An order the broker or the gateway refused: in the log, and shown (alerts) when this run sent it; one
-		message per order (a bracket's legs and the refusal's reply count as their order)."""
-		base = order_id.rsplit(".", 1)[0] if order_id.endswith((".tp", ".sl")) else order_id
-		self.note("error", f"{word}: {what}: {why}")
-		shown = self.alerts.get(base)
-		# the order's own late reason replaces "no reason given"; a leg's (IB: ParentCancel) does not
-		if base in self._sent and (shown is None or order_id == base and shown.endswith(NO_REASON) and why != NO_REASON):
-			self.alerts[base] = f"{what}: {why}"
-
 	@property
 	def connector_client(self) -> str:
 		return getattr(self.connector, "client", "")
 
 	def _welcome(self, m: Welcome) -> None:
 		self.welcome = m
-		self.positions.clear()
-		self.orders.clear()
+		self.account_welcome(m)
 		redact.account(m.account)                  # shortened in every log line from now on
 		self.note("info", f"{m.gateway}: {m.broker} {m.environment} account {redact.mask_account(m.account)}")
 		self.refused = ""
 		if m.environment != "paper":
 			self.refused = f"{edition.PAPER_ONLY}: {m.gateway} is logged in to a {m.environment} account"
-			self.account = None
 			self.quotes.clear()
 			for series in self.series.values():
 				series.clear()                     # an account's bars from before (Settings: another gateway)
