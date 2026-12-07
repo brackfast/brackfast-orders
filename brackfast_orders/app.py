@@ -19,7 +19,7 @@ from imgui_bundle import hello_imgui, imgui, immapp, implot
 from brackfast_gateway.autostart import GatewayStarter
 from brackfast_gateway.protocol import FINAL, CancelOrder, ClosePosition
 
-from . import __version__, about, edition, look, redact, settings as settings_mod, updates
+from . import __version__, about, edition, look, redact, settings as settings_mod, ticket as ticket_mod, updates
 from .chart import BUY, SELL, ChartView, fmt_price, rgba, to_hex
 from .connectors import Connector, GatewayConnector
 from .panel import (GREEN, GREY, RED, WARN, BracketPanel, begin_dialog, clicked_outside, in_this_window, key_label,
@@ -36,8 +36,8 @@ SETTINGS_TABS = {
 	"Chart": ("up_color", "down_color", "background", "axis_background", "show_watermark", "show_ohlcv", "session",
 		"show_session_badge", "show_sessions", "premarket_color", "postmarket_color", "show_volume", "volume_up", "volume_down"),
 	"Lines": ("lines", "plan_style", "order_active_style", "order_inactive_style"),
-	"Orders": ("confirm_cancel", "confirm_close", "warn_marketable", "link_orders", "show_partial_levels", "max_risk",
-		"daily_loss_limit", "show_day_pl", "show_position_pl", "max_entries", "stop_entries"),
+	"Orders": ("confirm_cancel", "confirm_close", "warn_marketable", "confirm_orders", "default_qty", "link_orders",
+		"show_partial_levels", "max_risk", "daily_loss_limit", "show_day_pl", "show_position_pl", "max_entries", "stop_entries"),
 	"Hotkeys": ("hotkeys", "level_bindings"),
 }
 RECENT_SYMBOLS = 20                               # at most this many in the symbol combo
@@ -96,6 +96,10 @@ class BrackfastApp:
 		self.partial = PartialWatch(session, lambda: self.settings.partial_cancel_pct)    # Cancel Partial (partial.py)
 		self.chart.partial = self.partial
 		self.panel.partial = self.partial
+		self.panel.popup_outside = True               # its Confirm drawn after the tabs: the Order tab's orders use it
+		self.ticket = ticket_mod.TicketView(session, settings, self._send_ticket)    # the panel's Order tab
+		self.chart.layer.ticket = self.ticket
+		self.panel_tab = "bracket"                    # the panel's tab shown: "bracket" | "order"
 		self.symbol_input = settings.symbol
 		self.recent: list[str] = [settings.symbol]    # symbols shown in this run, newest first (the combo)
 		self.timeframes: set[str] = {settings.timeframe}    # timeframes shown in this run (the timeframe combo)
@@ -265,8 +269,9 @@ class BrackfastApp:
 			imgui.pop_font()
 			imgui.end_group()
 			imgui.same_line()
+			self._trade_request()
 			imgui.begin_child("panel", imgui.ImVec2(panel_w, chart_h), imgui.ChildFlags_.borders)
-			self.panel.draw()
+			self._panel_tabs()
 			self.panel_scrolls = imgui.get_scroll_max_y() > 0     # its content taller than it: the scrollbar
 			imgui.end_child()
 			self._splitter(avail.x, bottom_h, avail.y - 150.0 - SPLITTER - 2 * spacing)
@@ -274,6 +279,49 @@ class BrackfastApp:
 			imgui.begin_child("bottom", imgui.ImVec2(0, 0), imgui.ChildFlags_.borders)
 			self._bottom()
 			imgui.end_child()
+
+	def _panel_tabs(self) -> None:
+		"""The panel's tabs: Bracket (BracketPanel) and Order (the ticket, ticket.py); the ticket's tab comes to the
+		front when the "+" menu opens one. The confirmation after both (either tab's orders)."""
+		self.ticket.follow(self.chart.symbol)
+		front = self.ticket.opened
+		self.ticket.opened = False
+		if imgui.begin_tab_bar("panel_tabs"):
+			if imgui.begin_tab_item("Bracket###bracket-tab")[0]:
+				self.panel_tab = "bracket"
+				self.panel.draw()
+				imgui.end_tab_item()
+			flags = imgui.TabItemFlags_.set_selected if front else 0
+			if imgui.begin_tab_item("Order###order-tab", None, flags)[0]:
+				self.panel_tab = "order"
+				self.panel._advance_split()              # (a Split Bracket under way goes on)
+				if self.chart.close_request is not None:     # (the Bracket tab hands these on while it is shown)
+					cmds, text, ask = self.chart.close_request
+					self.chart.close_request = None
+					self.panel._confirm(cmds, text, ask=ask)
+				self.ticket.draw(self.chart.symbol)
+				imgui.end_tab_item()
+			imgui.end_tab_bar()
+		self.panel._confirm_popup()
+
+	def _send_ticket(self, cmds: list, text: str, ask: bool) -> None:
+		"""The ticket's / the "+" menu's orders: through the panel's confirmation (asked first as ``ask`` says, and
+		on a live account as its setting says)."""
+		live = self.session.environment == "live"
+		self.panel._confirm(cmds, text, ask=ask or (live and self.settings.confirm_live))
+
+	def _trade_request(self) -> None:
+		"""The chart's "+" menu: an order sent (confirmed as set), or the ticket opened in the Order tab."""
+		request = self.chart.trade_request
+		self.chart.trade_request = None
+		if request is None:
+			return
+		if request[0] == "ticket":
+			self.ticket.open(request[1])
+			return
+		_kind, cmds, text, marketable = request
+		ticket_mod.remember(cmds)
+		self._send_ticket(cmds, text, self.settings.confirm_orders or bool(marketable))
 
 	def _splitter(self, width: float, bottom_h: float, most: float) -> None:
 		"""The bar between the chart (with the panel) and the tabs: dragged, it moves their border; the height is
@@ -548,6 +596,18 @@ class BrackfastApp:
 				if imgui.is_item_hovered():
 					imgui.set_tooltip("An order line dropped through the current price (a sell limit below the bid, a\n"
 						"buy limit above the ask, a stop already passed): asks before the order is moved.")
+				_, s.confirm_orders = imgui.checkbox("Confirm orders from the order ticket and the \"+\" menu",
+					s.confirm_orders)
+				if imgui.is_item_hovered():
+					imgui.set_tooltip("Before an order from the ticket or the \"+\" at the price axis is sent. A limit\n"
+						"that would fill at once is always asked.")
+				imgui.set_next_item_width(imgui.get_font_size() * 6)
+				changed, qty = imgui.input_int("Order ticket's quantity (shares)", s.default_qty, 0, 0)
+				if changed:
+					s.default_qty = max(1, qty)
+				if imgui.is_item_hovered():
+					imgui.set_tooltip("What a new ticket and the \"+\" menu start with; then the last quantity sent for\n"
+						"the symbol (until Brackfast Orders is closed).")
 				_, s.link_orders = imgui.checkbox("Connect the lines of orders that belong together", s.link_orders)
 				if imgui.is_item_hovered():
 					imgui.set_tooltip("A bracket's entry, take profit and stop loss, and an OCO's take profit and\n"

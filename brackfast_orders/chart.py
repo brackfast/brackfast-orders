@@ -237,6 +237,11 @@ class ChartView:
 		self.settings = settings or Settings()      # colors, bid / ask lines (changed by the settings dialog)
 		self.series: Series | None = None
 		self.layer = OrderLayer(self)                      # position, orders, levels and their drags (orderlayer.py)
+		self.trade_request: tuple | None = None            # the "+" menu's choice (ticket.trade_menu): the app sends it
+		                                                   # or opens the ticket
+		self._plus_price: float | None = None              # the price the "+" was clicked at (its menu)
+		self.plus_hovered = False                          # the mouse on the "+": it clicks, the chart does not pan
+		self._open_plus = False
 		self._fit = True
 		self.auto_y = True                                 # price axis follows the visible bars (off: scaled by hand)
 		self._regular = False                              # the series shows regular trading hours only
@@ -412,6 +417,7 @@ class ChartView:
 		self._bid_ask()
 		self.layer.begin_frame()
 		self.layer.draw()
+		self._plus()
 		self._notice()
 		tags = self._tag_geometry()                  # drawn after end_plot: in front of the pane's frame
 		self._panes = {"price": self._pane_geometry()}
@@ -421,6 +427,7 @@ class ChartView:
 		self._mouse(n, time_axis_here=not volume)    # changes the limits for the next frame
 		implot.end_plot()
 		self._draw_tags(*tags)
+		self._trade_menu()
 		if volume:
 			self._volume_pane(a, imgui.ImVec2(size.x, inner_h - price_h), flags, locked, n)
 		if aligned:
@@ -972,11 +979,12 @@ class ChartView:
 			if on_price:
 				self.auto_y = True
 				return
-			if on_plot and not self.layer.tool_hovered and not self.layer.close_hovered:
+			if on_plot and not self.layer.tool_hovered and not self.layer.close_hovered and not self.plus_hovered:
 				self._fit, self.auto_y = True, True
 				return
 		if imgui.is_mouse_clicked(left):
-			if on_plot and not modifier and not self.layer.tool_hovered and not self.layer.close_hovered:
+			if (on_plot and not modifier and not self.layer.tool_hovered and not self.layer.close_hovered
+					and not self.plus_hovered):
 				self._gesture = "pan"
 			elif on_price:
 				self._gesture = "price"
@@ -1020,6 +1028,54 @@ class ChartView:
 		if price <= 0:
 			return
 		self.layer.apply_level(action, price)
+
+	def _plus(self) -> None:
+		"""TradingView's "+" at the price axis, at the mouse's price while it is over the plot (trading on): a click
+		opens the menu of orders at that price (``_trade_menu``)."""
+		from . import ticket                         # (it uses this module's helpers)
+		self.plus_hovered = False
+		if not self.layer.can_act or self.layer.holding or self.layer.tool_hovered or not implot.is_plot_hovered():
+			return
+		if imgui.is_popup_open("", imgui.PopupFlags_.any_popup_id | imgui.PopupFlags_.any_popup_level):
+			return
+		price = bracket.round_price(implot.get_plot_mouse_pos().y)
+		if price <= 0:
+			return
+		_ax, _bx, ay, by = self._px()
+		pos, size = implot.get_plot_pos(), implot.get_plot_size()
+		y = ay * price + by
+		dl = implot.get_plot_draw_list()
+		implot.push_plot_clip_rect()
+		color = self._cross_color()
+		p0, p1 = ticket.plus_box(dl, pos.x + size.x - 2, y, u32(imgui.ImVec4(color.x, color.y, color.z, 1.0)),
+			u32(self._color("background")))
+		implot.pop_plot_clip_rect()
+		m = imgui.get_io().mouse_pos
+		self.plus_hovered = p0.x <= m.x <= p1.x and p0.y <= m.y <= p1.y
+		if self.plus_hovered:
+			imgui.set_tooltip(f"Orders at {fmt_price(price)}")
+			if imgui.is_mouse_clicked(imgui.MouseButton_.left):
+				self._plus_price = price
+				self._open_plus = True               # opened outside the plot (_trade_menu): its id there
+
+	def _trade_menu(self) -> None:
+		"""The "+" menu: ``ticket.trade_menu`` at the price clicked; its choice goes to ``trade_request``."""
+		from . import ticket
+		from .panel import in_this_window
+		if self._plus_price is None:
+			return
+		if self._open_plus:
+			self._open_plus = False
+			imgui.open_popup("##plus")
+		in_this_window()
+		if imgui.begin_popup("##plus"):
+			choice = ticket.trade_menu(self.session, self.settings, self.symbol, self._plus_price)
+			if choice is not None:
+				self.trade_request = choice
+				imgui.close_current_popup()
+			imgui.end_popup()
+		else:
+			self._plus_price = None
 
 	def _held(self, key: str) -> bool:
 		"""A binding's key held down: Shift / Ctrl / Alt from modifiers() (also without the window's focus), others

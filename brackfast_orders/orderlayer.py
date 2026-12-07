@@ -49,6 +49,7 @@ class OrderLayer:
 		self.r_multiple = 2.0                              # set by the panel from the settings
 		self.close_request: tuple[list, str, bool] | None = None   # (commands, question, ask first): the panel sends them
 		self.partial: partial.PartialWatch | None = None   # Cancel Partial's levels (the app's)
+		self.ticket: Any = None                            # an open order ticket (ticket.TicketView): its prices as lines
 		self.trading = True                                # off: shown only, no x, no drags (Brackfast Charts without
 		                                                   # orders allowed)
 		self.tool_hovered = False                          # an order line / level under the mouse: it drags, not the chart
@@ -110,7 +111,7 @@ class OrderLayer:
 		position = self.session.positions.get(self.symbol)
 		if position is not None and position.avg_price:
 			levels.append(position.avg_price)
-		return levels
+		return levels + (self.ticket.prices(self.symbol) if self.ticket is not None else [])
 
 	def begin_frame(self) -> None:
 		"""Before this frame's lines: last frame's tags and held lines become the ones ``_grab`` goes by."""
@@ -119,10 +120,12 @@ class OrderLayer:
 		self._tools_held, self._tools_held_now = self._tools_held_now, set()
 
 	def draw(self) -> None:
-		"""The position, the working orders (with Cancel Partial's lines) and the planned levels."""
+		"""The position, the working orders (with Cancel Partial's lines), the planned levels and an open ticket's prices."""
 		self.position_line()
 		self.order_lines()
 		self.plan_lines()
+		if self.ticket is not None:
+			self.ticket.lines(self)
 
 	def hline(self, price: float, line: LineStyle, *, label: str = "", label_fill: imgui.ImVec4 | None = None,
 			label_right: float = 70.0, tag_prefix: str = "", tag_kind: str = "", closable: bool = False,

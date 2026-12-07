@@ -157,6 +157,9 @@ class BracketPanel:
 		self._split: SplitJob | None = None              # a Split Bracket under way
 		self.partial = None                              # Cancel Partial's PartialWatch (the app's)
 		self.center: imgui.ImVec2 | None = None          # Brackfast Orders' window's center (the app's): Confirm opens there
+		self._open_confirm = False                       # _confirm asked: the popup opens in _confirm_popup
+		self.popup_outside = False                       # the program draws _confirm_popup itself (Brackfast Orders' tabs:
+		                                                 # the Order tab's orders are confirmed by it too)
 		self.named = False                               # the heading names the symbol ("Bracket AAPL": Brackfast Charts,
 		                                                 # whose panel serves several charts)
 
@@ -313,7 +316,8 @@ class BracketPanel:
 			imgui.set_tooltip("Every symbol of the account: its working orders cancelled, its positions\n"
 				"closed at market")
 		imgui.end_disabled()
-		self._confirm_popup()
+		if not self.popup_outside:
+			self._confirm_popup()
 
 	def _count_buttons(self, label: str, side: str | None, plans: list[bracket.Plan], active: bool, kind: str,
 			key: str) -> None:
@@ -641,7 +645,7 @@ class BracketPanel:
 			return
 		self._pending = cmds
 		self._pending_text = text + ("\n\nLIVE ACCOUNT" if live else "")
-		imgui.open_popup("Confirm##orders")
+		self._open_confirm = True                    # opened where the popup is drawn (_confirm_popup): the same id
 
 	def _dispatch(self, cmds: list) -> None:
 		for level in [cmd for cmd in cmds if isinstance(cmd, partial.SetLevel)]:     # Cancel Partial's level, confirmed
@@ -664,6 +668,9 @@ class BracketPanel:
 	def _confirm_popup(self) -> None:
 		# at the window's center, as the app's dialogs: without a place imgui put it at the left (2026-12-02,
 		# Flatten Account), going by the hidden main OS window
+		if self._open_confirm:
+			self._open_confirm = False
+			imgui.open_popup("Confirm##orders")
 		if self.center is not None:
 			imgui.set_next_window_pos(self.center, imgui.Cond_.appearing, imgui.ImVec2(0.5, 0.5))
 		in_this_window()
