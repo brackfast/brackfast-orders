@@ -53,9 +53,9 @@ The settings and the log live in `%APPDATA%\Brackfast Orders`.
 |---|---|
 | SHIFT+Click | Sets an entry level (up to 4, set in Settings → Orders; when all are set, the nearest one moves). |
 | CTRL+Click | Sets the stop level. |
-| ALT+Click | Clears the levels. |
+| Esc | Clears the levels (the mouse over the chart). |
 
-The three level clicks are defaults: Settings → Hotkeys sets each to a key held (Shift, Ctrl, Alt, or a
+The three level actions are defaults: Settings → Hotkeys sets each to a key held (Shift, Ctrl, Alt, or a
 hotkey key such as F2) plus a left or right click, a right click alone, or a key alone (acting where the
 mouse is). The hints in the panel name the configured ones.
 | Drag a level | Moves it. |

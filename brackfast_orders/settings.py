@@ -49,7 +49,7 @@ BUTTONS = ("left", "right")
 LEVEL_ACTIONS: dict[str, tuple[str, LevelBinding]] = {
 	"entry": ("Set an entry level", LevelBinding(key="shift", button="left")),
 	"stop": ("Set Stop Loss", LevelBinding(key="ctrl", button="left")),
-	"clear": ("Clear the levels", LevelBinding(key="alt", button="left")),
+	"clear": ("Clear the levels", LevelBinding(key="escape")),
 }
 
 

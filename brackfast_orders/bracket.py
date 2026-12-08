@@ -3,7 +3,7 @@ together risk a dollar amount.
 
 	SHIFT+Click   an entry level (up to max_entries, a setting; with all set, the nearest one moves)
 	CTRL+Click    the stop level (one, shared by all entries)
-	ALT+Click     clears the levels
+	Esc           clears the levels
 
 Entries above the stop are a long trade, below it a short one (mixed: no orders). The risk is
 split equally: each bracket risks risk / n, qty = floor(risk / n / |entry - stop|) whole shares.

@@ -1,7 +1,7 @@
 """The chart: candles of one symbol and timeframe, the account's orders and position on it, and
 bracket levels clicked into it.
 
-	SHIFT+Click   entry level (up to 4)      CTRL+Click   stop level      ALT+Click   clear     (by default:
+	SHIFT+Click   entry level (up to 4)      CTRL+Click   stop level      Esc         clear     (by default:
 	              Settings -> Hotkeys sets each to a key held plus a left / right click, or a key alone)
 	drag an order line          replace the order at the new price
 	drag an entry / stop level  move it      double-click   fit the newest bars
@@ -954,7 +954,7 @@ class ChartView:
 		- drag / wheel on the price axis: scale prices (auto-scale off); double-click it: auto-scale again
 		- drag the time axis: zoom the time axis
 		- double-click the chart: the newest bars, auto-scale
-		- the level actions (Settings: Hotkeys; SHIFT / CTRL / ALT+Click by default): entry / stop / clear
+		- the level actions (Settings: Hotkeys; SHIFT / CTRL+Click and Esc by default): entry / stop / clear
 		"""
 		io = imgui.get_io()
 		self.plot_rect = (implot.get_plot_pos(), implot.get_plot_size())

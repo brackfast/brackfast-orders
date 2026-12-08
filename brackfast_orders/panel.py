@@ -376,7 +376,7 @@ class BracketPanel:
 	def _keys(self, text: str) -> str:
 		"""bracket's texts name the default clicks: as configured (Settings: Hotkeys)."""
 		s = self.settings
-		for default, action in (("SHIFT+Click", "entry"), ("CTRL+Click", "stop"), ("ALT+Click", "clear")):
+		for default, action in (("SHIFT+Click", "entry"), ("CTRL+Click", "stop"), ("Esc", "clear")):
 			text = text.replace(default, settings_mod.binding_label(s.binding(action)))
 		return text
 

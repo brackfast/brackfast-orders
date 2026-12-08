@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from imgui_bundle import imgui
 
-from brackfast_gateway.protocol import BarData, SubmitBracket, SubmitOrder
+from brackfast_gateway.protocol import BarData, SubmitOrder
 
 from brackfast_orders import ticket
 from brackfast_orders.chart import ChartView
@@ -25,17 +25,14 @@ def fresh_quantities():
 	ticket.LAST_QTY.clear()
 
 
-def test_a_limit_order_and_a_bracket():
+def test_a_limit_order():
 	p = plan_ticket(Ticket(symbol="F", side="buy", type="limit", amount=50, limit=99.5), BID, ASK)
 	assert p.ok and p.qty == 50 and not p.marketable
 	cmd = p.commands[0]
 	assert isinstance(cmd, SubmitOrder) and (cmd.side, cmd.type, cmd.qty, cmd.limit_price, cmd.stop_price) == \
 		("buy", "limit", 50, 99.5, None)
-	t = Ticket(symbol="F", side="buy", type="limit", amount=50, limit=99.5, tp_on=True, tp=103.0, sl_on=True, sl=98.5)
-	p = plan_ticket(t, BID, ASK)
-	cmd = p.commands[0]
-	assert isinstance(cmd, SubmitBracket) and (cmd.take_profit, cmd.stop_loss, cmd.limit_price) == (103.0, 98.5, 99.5)
-	assert p.risk == 50.0 and p.reward == 175.0 and "R:R 3.50" in ticket.summary(t, p)
+	assert ticket.summary(Ticket(symbol="F", amount=50, limit=99.5), p) == "50 shares, value 4,975"
+	assert not hasattr(Ticket(symbol="F"), "tp_on")                # no take profit / stop loss: brackets are the panel's
 
 
 def test_market_stop_and_stop_limit():
@@ -52,27 +49,18 @@ def test_market_stop_and_stop_limit():
 	assert p.ok and (p.commands[0].stop_price, p.commands[0].limit_price) == (102.0, 102.1)
 
 
-def test_quantity_as_money_or_risk_and_exits_as_distance_or_r():
+def test_quantity_as_shares_or_money():
 	t = Ticket(symbol="F", side="buy", type="limit", unit="money", amount=5_000, limit=99.0)
-	assert plan_ticket(t, BID, ASK).qty == 50
-	t = Ticket(symbol="F", side="buy", type="limit", unit="risk", amount=100, limit=99.0)
-	assert plan_ticket(t, BID, ASK).problem == "a quantity by risk needs a stop loss"
-	t.sl_on, t.sl, t.sl_unit, t.tp_on, t.tp, t.tp_unit = True, 2.0, "distance", True, 2.5, "r"
 	p = plan_ticket(t, BID, ASK)
-	assert (p.qty, p.stop_loss, p.take_profit) == (50, 97.0, 104.0)
-	t = Ticket(symbol="F", side="sell", type="limit", amount=10, limit=103.0, tp_on=True, tp=3.0, tp_unit="distance",
-		sl_on=True, sl=104.0)
-	p = plan_ticket(t, BID, ASK)
-	assert (p.take_profit, p.stop_loss) == (100.0, 104.0)
+	assert p.qty == 50 and isinstance(p.commands[0], SubmitOrder)
+	assert set(ticket.UNITS) == {"shares", "money"}
+	assert plan_ticket(Ticket(symbol="F", type="limit", unit="risk", amount=100, limit=99.0), BID, ASK).problem
 
 
 def test_the_checks():
 	def problem(**kw) -> str:
 		return plan_ticket(Ticket(symbol="F", **kw), BID, ASK).problem
 	assert problem(type="limit", amount=10) == "a limit price is needed"
-	assert problem(type="limit", amount=10, limit=99, tp_on=True, tp=103) == \
-		"take profit and stop loss go together (a bracket), or neither"
-	assert "above the entry" in problem(type="limit", amount=10, limit=99, tp_on=True, tp=98, sl_on=True, sl=97)
 	assert problem(type="limit", amount=0.5, limit=99) == "less than one share"
 	assert problem(type="stop", amount=10, stop=102, extended=True) == "extended hours: limit orders only"
 	assert problem(type="limit", amount=10, limit=99, extended=True, tif="gtc") == "extended hours: Day orders only"
@@ -104,13 +92,13 @@ def test_the_widget_sends_through_the_programs_confirmation_and_closes():
 			view.draw("F")
 
 	_frames(draw, 2)                                                 # nothing open: the hint and New ticket
-	view.open(Ticket(symbol="F", side="buy", type="limit", amount=20, limit=99.0, tp_on=True, tp=102, sl_on=True, sl=98))
+	view.open(Ticket(symbol="F", side="buy", type="limit", amount=20, limit=99.0))
 	_frames(draw, 2)                                                 # every field drawn
 	p = view.plan()
 	view.submit(view.ticket, p)
 	assert view.ticket is None and ticket.LAST_QTY["F"] == 20
 	(cmds, text, ask), = sent
-	assert isinstance(cmds[0], SubmitBracket) and ask and text.startswith("Buy 20 F Limit 99.00")
+	assert isinstance(cmds[0], SubmitOrder) and ask and text.startswith("Buy 20 F Limit 99.00")
 	settings.confirm_orders = False
 	view.open(Ticket(symbol="F", type="limit", amount=5, limit=99.0))
 	view.submit(view.ticket, view.plan())
@@ -135,8 +123,7 @@ def test_the_tickets_lines_on_the_chart_and_a_drag_changes_its_field():
 	s, chart = _chart(settings)
 	view = TicketView(s, settings, lambda *a: None)
 	chart.layer.ticket = view
-	view.open(Ticket(symbol="F", side="buy", type="limit", amount=20, limit=99.0, tp_on=True, tp=2.0, tp_unit="r",
-		sl_on=True, sl=98.0))
+	view.open(Ticket(symbol="F", side="buy", type="stop_limit", amount=20, stop=103.0, limit=103.5))
 	box: list = []
 	owners: list[set[str]] = []
 
@@ -150,11 +137,11 @@ def test_the_tickets_lines_on_the_chart_and_a_drag_changes_its_field():
 			chart.draw(imgui.ImVec2(1000, 600))
 		owners.append({o for o, _a, _b in chart.layer._label_owners_now})
 		if not box:
-			box.extend(((a.x, a.y), (b.x, b.y)) for o, a, b in chart.layer._label_owners_now if o == "level1402")
+			box.extend(((a.x, a.y), (b.x, b.y)) for o, a, b in chart.layer._label_owners_now if o == "level1401")
 
 	_frames(draw, 10)
-	assert {"level1401", "level1402", "level1403"} <= owners[0]
-	assert view.ticket.sl < 98.0                                     # dragged down: the stop loss's field followed
+	assert {"level1400", "level1401"} <= owners[0] and not {"level1402", "level1403"} & owners[0]
+	assert view.ticket.limit < 103.5 and view.ticket.stop == 103.0   # dragged down: the limit's field followed
 	assert view.ticket.limit in chart.layer.y_levels() and view.ticket.limit in ticket.ticket_prices(view, "F")
 
 

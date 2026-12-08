@@ -1,9 +1,9 @@
 """Conventional orders (Brackfast Charts' docs/orders.md, stage 4): TradingView's order ticket and the "+" menu at a
 price, shared by Brackfast Orders and Brackfast Charts.
 
-- ``Ticket``: what the ticket holds (side, type, quantity as shares / money / risk, prices, take profit and stop
-  loss, TIF, extended hours); ``plan_ticket`` turns it into the protocol's commands (a ``SubmitOrder``, or a
-  ``SubmitBracket`` with both exits) or says why it cannot be sent.
+- ``Ticket``: what the ticket holds (side, type, quantity as shares or money, prices, TIF, extended hours): a
+  simple order, no take profit or stop loss (asked for 2026-12-08; brackets are the Bracket panel's);
+  ``plan_ticket`` turns it into the protocol's ``SubmitOrder`` or says why it cannot be sent.
 - ``menu_items``: the "+" menu's orders at a price (below the market a buy limit and a sell stop, above it a buy stop
   and a sell limit); ``trade_menu`` draws them in an open popup or menu.
 - ``TicketView``: the ticket as a widget (Brackfast Orders' panel tab "Order", Brackfast Charts' too); its prices as
@@ -20,7 +20,7 @@ from typing import Any, Callable
 
 from imgui_bundle import imgui
 
-from brackfast_gateway.protocol import SubmitBracket, SubmitOrder
+from brackfast_gateway.protocol import SubmitBracket, SubmitOrder   # (a bracket: remember)
 
 from . import bracket
 from .chart import BUY, SELL, fmt_price
@@ -28,8 +28,7 @@ from .look import button
 from .panel import GREY, WARN
 
 TYPES = {"market": "Market", "limit": "Limit", "stop": "Stop", "stop_limit": "Stop Limit"}
-UNITS = {"shares": "Shares", "money": "$ Value", "risk": "$ Risk"}
-EXIT_UNITS = {"price": "Price", "distance": "Distance", "r": "R"}
+UNITS = {"shares": "Shares", "money": "$ Value"}
 TIFS = ("day", "gtc")
 LAST_QTY: dict[str, int] = {}                  # symbol -> the last quantity sent from a ticket / the menu (this run)
 
@@ -45,14 +44,8 @@ class Ticket:
 	amount: float = 100.0
 	limit: float | None = None
 	stop: float | None = None
-	tp_on: bool = False
-	tp: float = 0.0                             # in ``tp_unit``: a price, a distance from the entry, or R
-	tp_unit: str = "price"
-	sl_on: bool = False
-	sl: float = 0.0                             # in ``sl_unit``: a price or a distance from the entry
-	sl_unit: str = "price"
 	tif: str = "day"
-	extended: bool = False                      # limit orders with Day only, no bracket (the protocol, Alpaca)
+	extended: bool = False                      # limit orders with Day only (the protocol, Alpaca)
 
 
 @dataclass
@@ -60,8 +53,6 @@ class TicketPlan:
 	commands: list = field(default_factory=list)
 	qty: int = 0
 	entry: float | None = None                  # the entry's price (a market order: the ask / bid now)
-	take_profit: float | None = None
-	stop_loss: float | None = None
 	problem: str = ""                           # why it cannot be sent ("": it can)
 	marketable: str = ""                        # a limit / stop that fills or triggers at once: always asked first
 
@@ -72,15 +63,6 @@ class TicketPlan:
 	@property
 	def value(self) -> float:
 		return self.qty * (self.entry or 0.0)
-
-	@property
-	def risk(self) -> float | None:
-		return None if self.stop_loss is None or self.entry is None else self.qty * abs(self.entry - self.stop_loss)
-
-	@property
-	def reward(self) -> float | None:
-		return None if self.take_profit is None or self.entry is None else self.qty * abs(self.take_profit - self.entry)
-
 
 def qty_for(symbol: str, settings: Any) -> int:
 	"""The quantity a new ticket / the menu starts with: the last one sent for the symbol, else the settings'."""
@@ -99,23 +81,6 @@ def entry_of(t: Ticket, bid: float | None, ask: float | None) -> float | None:
 	if t.type == "limit":
 		return t.limit
 	return t.stop                               # stop / stop limit: where it triggers
-
-
-def exit_prices(t: Ticket, entry: float | None) -> tuple[float | None, float | None]:
-	"""(take profit, stop loss) as prices, from their units; None where off or not known yet."""
-	sign = 1.0 if t.side == "buy" else -1.0
-	sl = None
-	if t.sl_on and entry is not None:
-		sl = t.sl if t.sl_unit == "price" else entry - sign * t.sl
-	tp = None
-	if t.tp_on and entry is not None:
-		if t.tp_unit == "price":
-			tp = t.tp
-		elif t.tp_unit == "distance":
-			tp = entry + sign * t.tp
-		elif sl is not None:                   # R: that many times the risk per share beyond the entry
-			tp = entry + sign * t.tp * abs(entry - sl)
-	return (bracket.round_price(tp) if tp else tp), (bracket.round_price(sl) if sl else sl)
 
 
 def describe(t: Ticket, qty: int, entry: float | None) -> str:
@@ -152,30 +117,13 @@ def plan_ticket(t: Ticket, bid: float | None, ask: float | None) -> TicketPlan:
 	if entry is None:
 		p.problem = "no price for a market order yet"
 		return p
-	p.take_profit, p.stop_loss = tp, sl = exit_prices(t, entry)
-	if t.tp_on != t.sl_on:
-		p.problem = "take profit and stop loss go together (a bracket), or neither"
-		return p
-	if t.tp_on and (tp is None or sl is None or tp <= 0 or sl <= 0):
-		p.problem = "take profit and stop loss: a price each" if t.tp_unit != "r" or sl is not None else "R needs a stop loss"
-		return p
-	if tp is not None and sl is not None:
-		if t.side == "buy" and not (tp > entry > sl):
-			p.problem = "a buy's take profit goes above the entry, its stop loss below"
-			return p
-		if t.side == "sell" and not (tp < entry < sl):
-			p.problem = "a sell's take profit goes below the entry, its stop loss above"
-			return p
 	if t.unit == "shares":
 		qty = math.floor(t.amount + 1e-9)
 	elif t.unit == "money":
 		qty = math.floor(t.amount / entry + 1e-9)
 	else:
-		if sl is None:
-			p.problem = "a quantity by risk needs a stop loss"
-			return p
-		per = abs(entry - sl)
-		qty = math.floor(t.amount / per + 1e-9) if per > 0 else 0
+		p.problem = f"a quantity as {t.unit!r} is not offered"
+		return p
 	p.qty = qty
 	if qty < 1:
 		p.problem = "less than one share"
@@ -187,32 +135,20 @@ def plan_ticket(t: Ticket, bid: float | None, ask: float | None) -> TicketPlan:
 		if t.tif != "day":
 			p.problem = "extended hours: Day orders only"
 			return p
-		if t.tp_on:
-			p.problem = "extended hours: no bracket"
-			return p
 	if t.type in ("limit", "stop", "stop_limit"):
 		price = stop if t.type in ("stop", "stop_limit") else limit
 		p.marketable = bracket.triggers_now(t.side, "stop" if t.type == "stop_limit" else t.type, price, bid, ask)
 		if p.marketable and t.type != "limit":    # a stop already through the market triggers at once: a market
 			p.problem = f"the stop is {p.marketable}"   # order in disguise (TradingView refuses it too)
 			return p
-	if tp is not None and sl is not None:
-		p.commands = [SubmitBracket(id=bracket.new_id(), symbol=t.symbol, side=t.side, qty=float(qty), take_profit=tp,
-			stop_loss=sl, limit_price=limit, stop_price=stop, tif=t.tif)]
-	else:
-		p.commands = [SubmitOrder(id=bracket.new_id(), symbol=t.symbol, side=t.side, qty=float(qty), type=t.type,
-			limit_price=limit, stop_price=stop, tif=t.tif, extended_hours=t.extended)]
+	p.commands = [SubmitOrder(id=bracket.new_id(), symbol=t.symbol, side=t.side, qty=float(qty), type=t.type,
+		limit_price=limit, stop_price=stop, tif=t.tif, extended_hours=t.extended)]
 	return p
 
 
 def summary(t: Ticket, p: TicketPlan) -> str:
-	"""The ticket's line under Send: value, risk and R:R where known."""
-	parts = [f"{p.qty} shares", f"value {p.value:,.0f}"]
-	if p.risk is not None:
-		parts.append(f"risk {p.risk:,.0f}")
-	if p.risk and p.reward is not None:
-		parts.append(f"R:R {p.reward / p.risk:.2f}")
-	return ", ".join(parts)
+	"""The ticket's line under Send: shares and value."""
+	return f"{p.qty} shares, value {p.value:,.0f}"
 
 
 def menu_items(price: float, bid: float | None, ask: float | None) -> list[tuple[str, str]]:
@@ -319,7 +255,7 @@ class TicketView:
 		one's)."""
 		t = self.ticket
 		if t is not None and symbol and t.symbol != symbol:
-			t.symbol, t.limit, t.stop, t.tp_on, t.sl_on = symbol, None, None, False, False
+			t.symbol, t.limit, t.stop = symbol, None, None
 			t.amount = float(qty_for(symbol, self.settings)) if t.unit == "shares" else t.amount
 
 	def draw(self, symbol: str = "") -> None:
@@ -369,25 +305,18 @@ class TicketView:
 		if t.type in ("limit", "stop_limit"):
 			t.limit = self._price("Limit price", t.limit)
 		imgui.separator()
-		_, t.tp_on = imgui.checkbox("Take profit##ticket-tp-on", t.tp_on)
-		if t.tp_on:
-			t.tp = self._exit("tp", t.tp, EXIT_UNITS)
-		_, t.sl_on = imgui.checkbox("Stop loss##ticket-sl-on", t.sl_on)
-		if t.sl_on:
-			t.sl = self._exit("sl", t.sl, {k: v for k, v in EXIT_UNITS.items() if k != "r"})
-		imgui.separator()
 		imgui.set_next_item_width(FIELD_W)
 		i = TIFS.index(t.tif) if t.tif in TIFS else 0
 		changed, i = imgui.combo("Time in Force##ticket", i, [v.upper() for v in TIFS])
 		if changed:
 			t.tif = TIFS[i]
-		possible = t.type == "limit" and t.tif == "day" and not t.tp_on
+		possible = t.type == "limit" and t.tif == "day"
 		imgui.begin_disabled(not possible)
 		_, on = imgui.checkbox("Extended hours##ticket", t.extended and possible)
 		imgui.end_disabled()
 		t.extended = on and possible
 		if not possible and imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
-			imgui.set_tooltip("Limit orders with Day only, not a bracket (the broker's rule)")
+			imgui.set_tooltip("Limit orders with Day only (the broker's rule)")
 		p = self.plan()
 		imgui.separator()
 		ready = self.session.ready
@@ -425,8 +354,6 @@ class TicketView:
 		always; the ticket closes, its lines go (the orders' own lines take over)."""
 		ask = bool(getattr(self.settings, "confirm_orders", True)) or bool(p.marketable)
 		text = describe(t, p.qty, p.entry)
-		if p.take_profit is not None and p.stop_loss is not None:
-			text += f"\nTake profit {fmt_price(p.take_profit)}, stop loss {fmt_price(p.stop_loss)}"
 		if p.marketable:
 			text += f"\nThe limit is {p.marketable}."
 		remember(p.commands)
@@ -448,24 +375,13 @@ class TicketView:
 		changed, v = imgui.input_float(f"{label}##ticket", value or 0.0, 0.0, 0.0, "%.2f")
 		return (bracket.round_price(v) if v > 0 else None) if changed else value
 
-	def _exit(self, name: str, value: float, units: dict[str, str]) -> float:
-		imgui.indent()
-		imgui.set_next_item_width(FIELD_W - imgui.get_style().indent_spacing)
-		changed, v = imgui.input_float(f"##ticket-{name}", value, 0.0, 0.0, "%.2f")
-		imgui.same_line()
-		self._combo("", f"{name}_unit", units, width=imgui.get_content_region_avail().x)
-		imgui.unindent()
-		return max(0.0, v) if changed else value
-
-
 def draw_lines(layer: Any, view: TicketView) -> None:
-	"""The open ticket's prices as lines in the order layer's plot (dashed, the planned lines' colors): the entry, the
-	take profit and the stop loss; dragged (with trading on), each changes its field. Called by ``OrderLayer.draw``."""
+	"""The open ticket's prices as lines in the order layer's plot (dashed, the planned entry's color): its stop and /
+	or limit; dragged (with trading on), each changes its field. Called by ``OrderLayer.draw``."""
 	t = view.ticket
 	if t is None or t.symbol != layer.symbol:
 		return
 	p = view.plan()
-	entry = p.entry if p is not None else None
 	qty = p.qty if p is not None and p.qty else int(t.amount) if t.unit == "shares" else 0
 	verb = "Buy" if t.side == "buy" else "Sell"
 	name = "plan_entry"
@@ -478,33 +394,9 @@ def draw_lines(layer: Any, view: TicketView) -> None:
 		layer.hline(t.limit, layer._plan_line(name), label=label, label_fill=layer._dark(name), label_right=230,
 			owner="level1401")
 		t.limit = layer._drag_level(1401, t.limit)
-	tp, sl = exit_prices(t, entry)
-	if sl is not None:
-		layer.hline(sl, layer._plan_line("plan_stop"), label="Stop loss", label_fill=layer._dark("plan_stop"),
-			label_right=230, owner="level1402")
-		moved = layer._drag_level(1402, sl)
-		if moved != sl:
-			t.sl = moved if t.sl_unit == "price" else round(abs(entry - moved), 2)
-	if tp is not None:
-		layer.hline(tp, layer._plan_line("plan_target"), label="Take profit", label_fill=layer._dark("plan_target"),
-			label_right=230, owner="level1403")
-		moved = layer._drag_level(1403, tp)
-		if moved != tp:
-			if t.tp_unit == "price":
-				t.tp = moved
-			elif t.tp_unit == "distance":
-				t.tp = round(abs(moved - entry), 2)
-			elif sl is not None and abs(entry - sl) > 0:
-				t.tp = round(abs(moved - entry) / abs(entry - sl), 2)
-
-
 def ticket_prices(view: TicketView | None, symbol: str) -> list[float]:
 	"""The open ticket's prices for ``symbol`` (the price axis keeps them in view)."""
 	t = view.ticket if view is not None else None
 	if t is None or t.symbol != symbol:
 		return []
-	p = view.plan()
-	out = [v for v in (t.limit, t.stop) if v]
-	if p is not None:
-		out += [v for v in (p.take_profit, p.stop_loss) if v]
-	return out
+	return [v for v in (t.limit, t.stop) if v]
