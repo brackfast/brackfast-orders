@@ -219,3 +219,60 @@ def test_the_ticket_and_the_plus_menu_confirm_apart():
 	old = msgspec.json.decode(b'{"confirm_orders": false}', type=OrderSettings)
 	assert old.confirm_orders is False and old.confirm_menu is False
 	assert OrderSettings().confirm_menu is True
+
+
+def test_buy_to_sell_changes_the_type_and_keeps_the_price():
+	from brackfast_orders.ticket import set_side, set_type
+	t = Ticket(symbol="F", side="buy", type="stop", stop=105.0)        # the "+" above the market: a buy stop
+	set_side(t, "sell", BID, ASK)
+	assert (t.side, t.type, t.limit) == ("sell", "limit", 105.0)      # a sell limit at the same price
+	set_side(t, "buy", BID, ASK)
+	assert (t.type, t.stop) == ("stop", 105.0)
+	below = Ticket(symbol="F", side="buy", type="limit", limit=95.0)  # below it: a buy limit <-> a sell stop
+	set_side(below, "sell", BID, ASK)
+	assert (below.type, below.stop) == ("stop", 95.0)
+	odd = Ticket(symbol="F", side="sell", type="stop", stop=95.0)     # a sell stop below: buy -> a limit below
+	set_side(odd, "buy", None, None)                                  # no quote: swapped all the same
+	assert (odd.type, odd.limit) == ("limit", 95.0)
+	market = Ticket(symbol="F", type="market")
+	set_side(market, "sell", BID, ASK)
+	assert market.type == "market"
+	both = Ticket(symbol="F", side="buy", type="stop_limit", stop=105.0, limit=105.2)
+	set_side(both, "sell", BID, ASK)
+	assert both.type == "stop_limit"                                  # kept: its two prices are the user's
+	hand = Ticket(symbol="F", side="sell", type="stop", stop=105.0)   # Limit picked by hand: the price kept, not 0
+	set_type(hand, "limit")
+	assert hand.limit == 105.0
+	set_type(hand, "stop_limit")
+	assert (hand.stop, hand.limit) == (105.0, 105.0)
+
+
+def test_a_click_on_sell_in_the_widget_turns_a_buy_stop_into_a_sell_limit():
+	s = _session()
+	view = TicketView(s, Settings(), lambda *a: None)
+	view.open(Ticket(symbol="F", side="buy", type="stop", amount=10, stop=105.0))
+	at: list = []
+	real = ticket.button
+
+	def btn(label, *a, **k):
+		r = real(label, *a, **k)
+		if label.startswith("Sell##") and not at:
+			lo, hi = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+			at.append(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2))
+		return r
+
+	def draw(frame: int) -> None:
+		io = imgui.get_io()
+		if at:
+			io.add_mouse_pos_event(*at[0])
+			io.add_mouse_button_event(0, frame == 3)
+		with s.lock:
+			view.draw("F")
+
+	ticket.button = btn
+	try:
+		_frames(draw, 6)
+	finally:
+		ticket.button = real
+	t = view.ticket
+	assert (t.side, t.type, t.limit) == ("sell", "limit", 105.0)

@@ -173,6 +173,47 @@ def ticket_at(symbol: str, side: str, kind: str, price: float | None, settings: 
 	return t
 
 
+def price_of(t: Ticket) -> float | None:
+	"""The ticket's order price: a stop's stop (a stop limit's too), a limit's limit; a market order none."""
+	if t.type in ("stop", "stop_limit"):
+		return t.stop
+	return t.limit if t.type == "limit" else None
+
+
+def set_type(t: Ticket, kind: str) -> None:
+	"""Another type, the price kept (asked for 2026-12-08: Limit picked by hand after Stop left the limit at 0): the
+	new type's price is the old one's (a stop limit: its stop, and its limit where it has none yet). From or to market:
+	the fields stay as they are."""
+	p = price_of(t)
+	t.type = kind
+	if p is None:
+		return
+	if kind == "limit":
+		t.limit = p
+	elif kind == "stop":
+		t.stop = p
+	elif kind == "stop_limit":
+		t.stop, t.limit = p, t.limit or p
+
+
+def set_side(t: Ticket, side: str, bid: float | None, ask: float | None) -> None:
+	"""Buy <-> Sell (asked for 2026-12-08): a limit or a stop becomes the other where the price would fill or trigger at
+	once on the new side (above the market a buy stop is a sell limit, below it a buy limit a sell stop); its price
+	kept. Without a quote: swapped (the ticket was opened as the "+" menu's order that would not act at once). A
+	stop limit and a market order keep their type."""
+	if side == t.side:
+		return
+	t.side = side
+	p = price_of(t)
+	if t.type not in ("limit", "stop") or p is None:
+		return
+	other = "stop" if t.type == "limit" else "limit"
+	quoted = (bid is not None and bid > 0) or (ask is not None and ask > 0)
+	if not quoted or (bracket.triggers_now(side, t.type, p, bid, ask)
+			and not bracket.triggers_now(side, other, p, bid, ask)):
+		set_type(t, other)
+
+
 def menu_label(side: str, kind: str, qty: int, price: float | None) -> str:
 	at = f" @ {fmt_price(price)}" if price else ""
 	return f"{'Buy' if side == 'buy' else 'Sell'} {qty}{at} {TYPES[kind]}"
@@ -289,7 +330,7 @@ class TicketView:
 			imgui.push_style_color(imgui.Col_.button_active, color)
 			imgui.push_style_color(imgui.Col_.text, imgui.ImVec4(1, 1, 1, 1))
 			if button(f"{label}##ticket-side", imgui.ImVec2(w, 0)):
-				t.side = side
+				set_side(t, side, self.session.price(t.symbol, "sell"), self.session.price(t.symbol, "buy"))
 			imgui.pop_style_color(4)
 			if side == "buy":
 				imgui.same_line()
@@ -368,7 +409,9 @@ class TicketView:
 		current = getattr(t, name)
 		i = keys.index(current) if current in keys else 0
 		changed, i = imgui.combo(f"{label}##ticket-{name}", i, list(choices.values()))
-		if changed:
+		if changed and name == "type":
+			set_type(t, keys[i])                     # (its price kept)
+		elif changed:
 			setattr(t, name, keys[i])
 
 	def _price(self, label: str, value: float | None) -> float | None:
