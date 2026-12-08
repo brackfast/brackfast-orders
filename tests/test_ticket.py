@@ -63,9 +63,14 @@ def test_the_checks():
 	assert problem(type="limit", amount=10) == "a limit price is needed"
 	assert problem(type="limit", amount=0.5, limit=99) == "less than one share"
 	assert problem(type="stop", amount=10, stop=102, extended=True) == "extended hours: limit orders only"
-	assert problem(type="limit", amount=10, limit=99, extended=True, tif="gtc") == "extended hours: Day orders only"
+	assert problem(type="limit", amount=10, limit=99, extended=True, tif="gtc") == "extended hours: tif day only"
 	p = plan_ticket(Ticket(symbol="F", type="limit", amount=10, limit=99, extended=True), BID, ASK)
 	assert p.ok and p.commands[0].extended_hours
+	ib = plan_ticket(Ticket(symbol="F", type="stop_limit", amount=10, stop=103, limit=103.5, extended=True, tif="gtc"),
+		BID, ASK, "ibkr")                                           # IB: stop limits and GTC too (the broker's rule)
+	assert ib.ok and ib.commands[0].extended_hours and ib.commands[0].tif == "gtc"
+	assert plan_ticket(Ticket(symbol="F", type="stop", amount=10, stop=103, extended=True), BID, ASK,
+		"ibkr").problem == "extended hours: limit and stop limit orders only"
 	p = plan_ticket(Ticket(symbol="F", side="buy", type="limit", amount=10, limit=101.5), BID, ASK)
 	assert p.ok and "ask" in p.marketable                           # a limit through the market: sent, asked first
 

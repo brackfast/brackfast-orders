@@ -1187,15 +1187,16 @@ class BrackfastApp:
 			and not (self.active_only and o.status not in settings_mod.ACTIVE_STATUSES)]
 		# each column as wide as its widest text at least (a long id whole): the room left is shared out by those
 		# widths, and when the tab is narrower than their sum it scrolls sideways
-		names = ("Time", "Symbol", "Role", "Side", "Type", "Qty", "Price", "Status", "Origin", "Id")
+		names = ("Time", "Symbol", "Role", "Side", "Type", "Qty", "Price", "TIF", "Ext", "Status", "Origin", "Id")
 		cells = [names] + [(_ny(o.created_at), "   " + o.symbol if o.parent_id else o.symbol, o.role, o.side, o.type,
-			_qty_text(o), _price_text(o), o.status, o.origin, self._broker_id(o)) for o in shown]
+			_qty_text(o), _price_text(o), (o.tif or "").upper(), _ext_text(o), o.status, o.origin, self._broker_id(o))
+			for o in shown]
 		pad = imgui.get_style().cell_padding.x * 2 + 8
 		widths = [max(imgui.calc_text_size(row[i]).x for row in cells) + pad for i in range(len(names))]
 		x_width = imgui.get_text_line_height() + imgui.get_style().cell_padding.x * 2
 		inner = max(imgui.get_content_region_avail().x, sum(widths) + x_width)
 		flags = imgui.TableFlags_.borders_inner_h | imgui.TableFlags_.scroll_y | imgui.TableFlags_.scroll_x
-		if not imgui.begin_table("orders", 11, flags, imgui.ImVec2(0, 0), inner):
+		if not imgui.begin_table("orders", len(names) + 1, flags, imgui.ImVec2(0, 0), inner):
 			return
 		imgui.table_setup_column("", imgui.TableColumnFlags_.width_fixed, imgui.get_text_line_height())    # the x
 		for name, width in zip(names, widths):
@@ -1222,6 +1223,10 @@ class BrackfastApp:
 			imgui.table_next_column(); imgui.text(o.type)
 			imgui.table_next_column(); imgui.text(_qty_text(o))
 			imgui.table_next_column(); imgui.text(_price_text(o))
+			imgui.table_next_column(); imgui.text((o.tif or "").upper())         # (TIF and Ext asked for 2026-12-08)
+			imgui.table_next_column(); imgui.text(_ext_text(o))
+			if _ext_text(o) and imgui.is_item_hovered():
+				imgui.set_tooltip("Extended hours: may also trade outside 9:30 - 16:00 New York")
 			imgui.table_next_column()
 			imgui.text_colored(GREY if final else WARN if o.status == "held" else GREEN, o.status)
 			if o.reason and imgui.is_item_hovered():
@@ -1254,6 +1259,12 @@ class BrackfastApp:
 		if imgui.get_scroll_y() >= imgui.get_scroll_max_y() - 5:
 			imgui.set_scroll_here_y(1.0)
 		imgui.end_child()
+
+
+def _ext_text(o) -> str:
+	"""The Orders tab's Ext: "yes" for an order of the extended hours too (``Order.extended_hours``; an older gateway
+	sends none), else ""."""
+	return "yes" if getattr(o, "extended_hours", False) else ""
 
 
 def _qty_text(o) -> str:

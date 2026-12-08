@@ -20,7 +20,7 @@ from typing import Any, Callable
 
 from imgui_bundle import imgui
 
-from brackfast_gateway.protocol import SubmitBracket, SubmitOrder   # (a bracket: remember)
+from brackfast_gateway.protocol import SubmitBracket, SubmitOrder, extended_hours_problem   # (a bracket: remember)
 
 from . import bracket
 from .chart import BUY, SELL, fmt_price
@@ -45,7 +45,7 @@ class Ticket:
 	limit: float | None = None
 	stop: float | None = None
 	tif: str = "day"
-	extended: bool = False                      # limit orders with Day only (the protocol, Alpaca)
+	extended: bool = False                      # also outside 9:30 - 16:00: the broker's types / TIFs (EXTENDED_HOURS)
 
 
 @dataclass
@@ -96,8 +96,9 @@ def describe(t: Ticket, qty: int, entry: float | None) -> str:
 	return f"{'Buy' if t.side == 'buy' else 'Sell'} {qty} {t.symbol} {text}"
 
 
-def plan_ticket(t: Ticket, bid: float | None, ask: float | None) -> TicketPlan:
-	"""What the ticket sends at the current bid / ask: its commands, or why not (``problem``)."""
+def plan_ticket(t: Ticket, bid: float | None, ask: float | None, broker: str = "") -> TicketPlan:
+	"""What the ticket sends at the current bid / ask: its commands, or why not (``problem``). ``broker``: the
+	gateway's (``Welcome.broker``), whose rule says which orders may trade in the extended hours."""
 	p = TicketPlan()
 	if not t.symbol:
 		p.problem = "no symbol"
@@ -129,11 +130,9 @@ def plan_ticket(t: Ticket, bid: float | None, ask: float | None) -> TicketPlan:
 		p.problem = "less than one share"
 		return p
 	if t.extended:
-		if t.type != "limit":
-			p.problem = "extended hours: limit orders only"
-			return p
-		if t.tif != "day":
-			p.problem = "extended hours: Day orders only"
+		why = extended_hours_problem(broker, t.type, t.tif)
+		if why:
+			p.problem = why
 			return p
 	if t.type in ("limit", "stop", "stop_limit"):
 		price = stop if t.type in ("stop", "stop_limit") else limit
@@ -300,7 +299,12 @@ class TicketView:
 		t = self.ticket
 		if t is None:
 			return None
-		return plan_ticket(t, self.session.price(t.symbol, "sell"), self.session.price(t.symbol, "buy"))
+		return plan_ticket(t, *self.quote(), self.broker())
+
+	def broker(self) -> str:
+		"""The connected gateway's broker ("alpaca", "ibkr"; "" before the welcome: Alpaca's rule)."""
+		welcome = getattr(self.session, "welcome", None)
+		return welcome.broker if welcome is not None else ""
 
 	def follow(self, symbol: str) -> None:
 		"""The panel's symbol changed: an open ticket goes to the new symbol, its prices cleared (they were the old
@@ -366,13 +370,15 @@ class TicketView:
 		changed, i = imgui.combo("Time in Force##ticket", i, [v.upper() for v in TIFS])
 		if changed:
 			t.tif = TIFS[i]
-		possible = t.type == "limit" and t.tif == "day"
+		why = extended_hours_problem(self.broker(), t.type, t.tif)    # (the broker's rule: Alpaca limit / Day, IB
+		possible = not why                                             # limit and stop limit, Day or GTC)
 		imgui.begin_disabled(not possible)
 		_, on = imgui.checkbox("Extended hours##ticket", t.extended and possible)
 		imgui.end_disabled()
 		t.extended = on and possible
-		if not possible and imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
-			imgui.set_tooltip("Limit orders with Day only (the broker's rule)")
+		if imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
+			imgui.set_tooltip("Also outside 9:30 - 16:00 New York" if possible
+				else why[0].upper() + why[1:] + " (the broker's rule)")
 		p = self.plan()
 		imgui.separator()
 		ready = self.session.ready
