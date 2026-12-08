@@ -276,3 +276,70 @@ def test_a_click_on_sell_in_the_widget_turns_a_buy_stop_into_a_sell_limit():
 		ticket.button = real
 	t = view.ticket
 	assert (t.side, t.type, t.limit) == ("sell", "limit", 105.0)
+
+
+def test_fit_type_flips_a_limit_or_stop_that_would_act_at_once():
+	from brackfast_orders.ticket import fit_type
+	t = Ticket(symbol="F", side="buy", type="limit", amount=10, limit=102.0)
+	fit_type(t, BID, ASK)
+	assert t.type == "stop" and t.stop == 102.0                     # a buy limit above the market: a buy stop
+	t.stop = 100.0
+	fit_type(t, BID, ASK)
+	assert t.type == "limit" and t.limit == 100.0                   # a buy stop below it: a buy limit
+	s = Ticket(symbol="F", side="sell", type="limit", amount=10, limit=100.0)
+	fit_type(s, BID, ASK)
+	assert s.type == "stop" and s.stop == 100.0
+	fit_type(s, BID, ASK)
+	assert s.type == "stop"                                         # not acting at once: kept
+	both = Ticket(symbol="F", side="buy", type="stop_limit", amount=10, stop=100.0, limit=100.5)
+	fit_type(both, BID, ASK)
+	assert both.type == "stop_limit"
+	quiet = Ticket(symbol="F", side="buy", type="limit", amount=10, limit=102.0)
+	fit_type(quiet, None, None)
+	assert quiet.type == "limit"                                    # no quote: as it is
+
+
+def test_a_buy_limit_line_dropped_above_the_market_becomes_a_buy_stop():
+	settings = Settings()
+	s, chart = _chart(settings)
+	view = TicketView(s, settings, lambda *a: None)
+	chart.layer.ticket = view
+	view.open(Ticket(symbol="F", side="buy", type="limit", amount=20, limit=100.0))
+	box: list = []
+	seen: list[tuple[str, float | None]] = []
+
+	def draw(frame: int) -> None:
+		io = imgui.get_io()
+		if box:
+			(x0, y0), (x1, y1) = box[0]
+			io.add_mouse_pos_event((x0 + x1) / 2, (y0 + y1) / 2 - (200 if frame >= 6 else 0))
+			io.add_mouse_button_event(0, 4 <= frame < 9)
+		with s.lock:
+			chart.draw(imgui.ImVec2(1000, 600))
+		seen.append((view.ticket.type, ticket.price_of(view.ticket)))
+		if not box:
+			box.extend(((a.x, a.y), (b.x, b.y)) for o, a, b in chart.layer._label_owners_now if o == "level1401")
+
+	_frames(draw, 12)
+	held = seen[7]
+	assert held[0] == "limit" and held[1] > ASK                     # above the market while held: still a limit
+	assert view.ticket.type == "stop" and view.ticket.stop == held[1]   # dropped there: a buy stop at that price
+
+
+def test_a_typed_price_across_the_market_flips_the_type(monkeypatch):
+	settings = Settings()
+	s = _session()
+	view = TicketView(s, settings, lambda *a: None)
+	view.open(Ticket(symbol="F", side="sell", type="stop", amount=20, stop=100.0))
+	monkeypatch.setattr(ticket.imgui, "input_float", lambda label, v, *a: (label.startswith("Stop"), 103.0)
+		if label.startswith("Stop") else (False, v))
+	monkeypatch.setattr(ticket.imgui, "is_item_deactivated_after_edit", lambda: True)
+
+	def draw(frame: int) -> None:
+		imgui.begin("t")
+		with s.lock:
+			view.draw("F")
+		imgui.end()
+
+	_frames(draw, 1)
+	assert view.ticket.type == "limit" and view.ticket.limit == 103.0  # a sell stop above the market: a sell limit

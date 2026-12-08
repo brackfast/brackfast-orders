@@ -204,13 +204,22 @@ def set_side(t: Ticket, side: str, bid: float | None, ask: float | None) -> None
 	if side == t.side:
 		return
 	t.side = side
+	quoted = (bid is not None and bid > 0) or (ask is not None and ask > 0)
+	if quoted:
+		fit_type(t, bid, ask)
+	elif t.type in ("limit", "stop") and price_of(t) is not None:
+		set_type(t, "stop" if t.type == "limit" else "limit")
+
+
+def fit_type(t: Ticket, bid: float | None, ask: float | None) -> None:
+	"""A limit becomes a stop or a stop a limit where its price would fill or trigger at once and the other would not
+	(a buy limit above the market is a buy stop; asked for 2026-12-08): after Buy <-> Sell, a ticket line dropped
+	across the market, a price typed. Its price kept. A stop limit, a market order and no quote: as they are."""
 	p = price_of(t)
 	if t.type not in ("limit", "stop") or p is None:
 		return
 	other = "stop" if t.type == "limit" else "limit"
-	quoted = (bid is not None and bid > 0) or (ask is not None and ask > 0)
-	if not quoted or (bracket.triggers_now(side, t.type, p, bid, ask)
-			and not bracket.triggers_now(side, other, p, bid, ask)):
+	if bracket.triggers_now(t.side, t.type, p, bid, ask) and not bracket.triggers_now(t.side, other, p, bid, ask):
 		set_type(t, other)
 
 
@@ -277,6 +286,8 @@ class TicketView:
 		self.send = send
 		self.ticket: Ticket | None = None
 		self.opened = False                         # opened this frame (the program shows its tab)
+		self.held: dict[int, set[str]] = {}         # per chart's layer (id): its lines held last frame (draw_lines)
+		self.typed = False                          # a price field typed and left this frame (draw)
 
 	def open(self, t: Ticket) -> None:
 		self.ticket = t
@@ -330,7 +341,7 @@ class TicketView:
 			imgui.push_style_color(imgui.Col_.button_active, color)
 			imgui.push_style_color(imgui.Col_.text, imgui.ImVec4(1, 1, 1, 1))
 			if button(f"{label}##ticket-side", imgui.ImVec2(w, 0)):
-				set_side(t, side, self.session.price(t.symbol, "sell"), self.session.price(t.symbol, "buy"))
+				set_side(t, side, *self.quote())
 			imgui.pop_style_color(4)
 			if side == "buy":
 				imgui.same_line()
@@ -342,10 +353,13 @@ class TicketView:
 			t.amount = max(0.0, value)
 		imgui.same_line()
 		self._combo("", "unit", UNITS, width=imgui.get_content_region_avail().x)
+		self.typed = False
 		if t.type in ("stop", "stop_limit"):
 			t.stop = self._price("Stop price", t.stop)
 		if t.type in ("limit", "stop_limit"):
 			t.limit = self._price("Limit price", t.limit)
+		if self.typed:
+			fit_type(t, *self.quote())
 		imgui.separator()
 		imgui.set_next_item_width(FIELD_W)
 		i = TIFS.index(t.tif) if t.tif in TIFS else 0
@@ -417,7 +431,14 @@ class TicketView:
 	def _price(self, label: str, value: float | None) -> float | None:
 		imgui.set_next_item_width(FIELD_W)
 		changed, v = imgui.input_float(f"{label}##ticket", value or 0.0, 0.0, 0.0, "%.2f")
+		if imgui.is_item_deactivated_after_edit():     # typed and left: a limit / stop across the market flips
+			self.typed = True
 		return (bracket.round_price(v) if v > 0 else None) if changed else value
+
+	def quote(self) -> tuple[float | None, float | None]:
+		"""(bid, ask) of the ticket's symbol, the last close where there is no quote (``Session.price``)."""
+		t = self.ticket
+		return self.session.price(t.symbol, "sell"), self.session.price(t.symbol, "buy")
 
 def draw_lines(layer: Any, view: TicketView) -> None:
 	"""The open ticket's prices as lines in the order layer's plot (dashed, the planned entry's color): its stop and /
@@ -438,6 +459,13 @@ def draw_lines(layer: Any, view: TicketView) -> None:
 		layer.hline(t.limit, layer._plan_line(name), label=label, label_fill=layer._dark(name), label_right=230,
 			owner="level1401")
 		t.limit = layer._drag_level(1401, t.limit)
+	held = {k for k in ("level1400", "level1401") if k in layer._tools_held_now}
+	if view.held.get(id(layer)) and not held:        # let go: across the market a limit / stop flips (fit_type)
+		fit_type(t, *view.quote())
+	if held:
+		view.held[id(layer)] = held
+	else:
+		view.held.pop(id(layer), None)
 def ticket_prices(view: TicketView | None, symbol: str) -> list[float]:
 	"""The open ticket's prices for ``symbol`` (the price axis keeps them in view)."""
 	t = view.ticket if view is not None else None
