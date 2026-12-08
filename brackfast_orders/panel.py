@@ -156,6 +156,7 @@ class BracketPanel:
 		self._offset_text: str | None = None             # the offset field while it is typed in
 		self._split: SplitJob | None = None              # a Split Bracket under way
 		self.partial = None                              # Cancel Partial's PartialWatch (the app's)
+		self._bw = float(BUTTON_W)                       # a button's width, two side by side (set by draw)
 		self.center: imgui.ImVec2 | None = None          # Brackfast Orders' window's center (the app's): Confirm opens there
 		self._open_confirm = False                       # _confirm asked: the popup opens in _confirm_popup
 		self.popup_outside = False                       # the program draws _confirm_popup itself (Brackfast Orders' tabs:
@@ -172,6 +173,8 @@ class BracketPanel:
 		chart.r_multiple = s.r_multiple
 		self._advance_split()
 		symbol = chart.symbol
+		# the buttons: two side by side across the panel's width (Brackfast Charts' panel can be made wider)
+		self._bw = max(BUTTON_W, (imgui.get_content_region_avail().x - imgui.get_style().item_spacing.x) / 2)
 		imgui.text(f"Bracket {symbol}" if self.named and symbol else "Bracket")
 		self._hotkeys()
 		imgui.separator()
@@ -265,7 +268,7 @@ class BracketPanel:
 			self._plan_line(market, self._keys(market.problem), at)
 		self._two_lines(y0)
 		imgui.begin_disabled(not (chart.entries or chart.stop is not None))     # only with levels to clear
-		if button("Clear Levels", imgui.ImVec2(BUTTON_W, 0)):
+		if button("Clear Levels", imgui.ImVec2(self._bw, 0)):
 			chart.clear_levels()
 		imgui.end_disabled()
 		imgui.separator()
@@ -288,15 +291,15 @@ class BracketPanel:
 		imgui.begin_disabled(not (ready and working))
 		# many orders: "Cancel Orders (12)" is wider than the button, then "Cancel (12)"
 		full = f"Cancel Orders ({len(working)})"
-		label = fitting([full, f"Cancel ({len(working)})"], BUTTON_W)
-		if button(f"{label}###cancel_orders", imgui.ImVec2(BUTTON_W, 0)):
+		label = fitting([full, f"Cancel ({len(working)})"], self._bw)
+		if button(f"{label}###cancel_orders", imgui.ImVec2(self._bw, 0)):
 			self.session.send(CancelAll(symbol=symbol))
 		if label != full and imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
 			imgui.set_tooltip(f"Cancel the {len(working)} working {symbol} orders")
 		imgui.end_disabled()
 		imgui.same_line()
 		imgui.begin_disabled(not (ready and position is not None))
-		if button("Close Position", imgui.ImVec2(BUTTON_W, 0)):
+		if button("Close Position", imgui.ImVec2(self._bw, 0)):
 			self._confirm([ClosePosition(symbol=symbol)], f"Close the {symbol} position ({position.qty:g}) at market?"
 				if position else "", force=True)
 		imgui.end_disabled()
@@ -307,7 +310,7 @@ class BracketPanel:
 		imgui.push_style_color(imgui.Col_.button_hovered, FLATTEN_HOVER)
 		imgui.push_style_color(imgui.Col_.button_active, FLATTEN_ACTIVE)
 		imgui.push_style_color(imgui.Col_.text, FLATTEN_TEXT)
-		clicked = button("Flatten Account", imgui.ImVec2(2 * BUTTON_W + imgui.get_style().item_spacing.x, 0))
+		clicked = button("Flatten Account", imgui.ImVec2(2 * self._bw + imgui.get_style().item_spacing.x, 0))
 		imgui.pop_style_color(4)
 		if clicked:
 			self._confirm([FlattenAll()], f"Flatten the account:\nCancel all {len(every_order)} orders and close all "
@@ -341,11 +344,11 @@ class BracketPanel:
 		``tooltip``: per count. The row as wide as two buttons; small buttons that do not fit go on to a second row
 		(many entry levels allowed). ``side``: the buttons' color (``_side_button``)."""
 		style = imgui.get_style()
-		wide = 2 * BUTTON_W + style.item_spacing.x
+		wide = 2 * self._bw + style.item_spacing.x
 		gap, pad = 2.0, 2.0                        # between the small buttons, their text's padding
 		n = len(counts)
 		first = f"{label} [{counts[0]}]"
-		first_w = wide if n == 1 else max(BUTTON_W, imgui.calc_text_size(first).x + 2 * style.frame_padding.x)
+		first_w = wide if n == 1 else max(self._bw, imgui.calc_text_size(first).x + 2 * style.frame_padding.x)
 		small_min = imgui.calc_text_size(f"[{counts[-1]}]").x + 2 * pad + 4
 		small = max(small_min, (wide - first_w - (n - 1) * gap) / (n - 1)) if n > 1 else 0.0
 		x = first_w                                # the row's width so far
@@ -399,14 +402,14 @@ class BracketPanel:
 			self._split_bracket(symbol, position, split, ready)
 			return
 		# [1] [2] [3]: the position in that many brackets (the same stop and target), exactly its size together
-		small = (BUTTON_W - imgui.get_style().item_spacing.x) / 2
+		small = (self._bw - imgui.get_style().item_spacing.x) / 2
 		for parts in (1, 2, 3):
 			if parts > 1:
 				imgui.same_line()
 			active = ready and not problem and parts <= p.qty
 			imgui.begin_disabled(not active)
 			label = "Add Bracket [1]" if parts == 1 else f"[{parts}]###bracket{parts}"
-			if self._side_button(label, "exit" if active else "exit_off", BUTTON_W if parts == 1 else small):
+			if self._side_button(label, "exit" if active else "exit_off", self._bw if parts == 1 else small):
 				qtys = bracket.split_qty(p.qty, parts)
 				text = (f"Add {parts} bracket{'s' if parts > 1 else ''} to the {symbol} position: {side} "
 					f"{' + '.join(str(q) for q in qtys)}, take profit {fmt_price(p.take_profit)}, "
