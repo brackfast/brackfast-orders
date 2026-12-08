@@ -271,9 +271,10 @@ class TicketView:
 			return
 		imgui.text(f"Order {t.symbol}")
 		imgui.same_line()
-		x = imgui.get_cursor_pos_x() + imgui.get_content_region_avail().x - imgui.get_frame_height()
+		x = imgui.get_cursor_pos_x() + imgui.get_content_region_avail().x - imgui.get_text_line_height()
 		imgui.set_cursor_pos_x(x)
-		if imgui.small_button("x##ticket-close"):
+		from .app import _x_button                   # (the square x of the position and order rows, asked for 2026-12-08)
+		if _x_button("ticket-close"):
 			self.close()
 			return
 		if imgui.is_item_hovered():

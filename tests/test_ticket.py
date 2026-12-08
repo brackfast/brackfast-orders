@@ -203,8 +203,19 @@ def test_the_apps_order_tab_opens_with_a_ticket(monkeypatch):
 	assert app.ticket.ticket is not None and tabs[-1] == "order"
 	sent: list = []
 	monkeypatch.setattr(s, "send", sent.append)
-	app.settings.confirm_orders = False
+	app.settings.confirm_menu = False                     # (the "+" menu's own setting)
 	cmds = plan_ticket(Ticket(symbol="F", type="limit", amount=3, limit=99.0), BID, ASK).commands
 	app.chart.trade_request = ("send", cmds, "Buy 3 F Limit 99.00?", "")
 	_frames(draw, 2)
 	assert [type(c).__name__ for c in sent] == ["SubmitOrder"] and ticket.LAST_QTY["F"] == 3
+
+
+def test_the_ticket_and_the_plus_menu_confirm_apart():
+	"""Two settings since 2026-12-08; an older file's single confirm_orders counts for both."""
+	import msgspec
+	from brackfast_orders.settings import OrderSettings
+	s = OrderSettings(confirm_orders=False, confirm_menu=True)
+	assert not s.confirm_orders and s.confirm_menu
+	old = msgspec.json.decode(b'{"confirm_orders": false}', type=OrderSettings)
+	assert old.confirm_orders is False and old.confirm_menu is False
+	assert OrderSettings().confirm_menu is True

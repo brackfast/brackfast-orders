@@ -145,7 +145,9 @@ class OrderSettings(msgspec.Struct, kw_only=True):
 	confirm_cancel: bool = False               # the x on an order's label in the chart: ask before cancelling
 	confirm_close: bool = True                 # the x on the position's label: ask before closing at market
 	warn_marketable: bool = True               # an order line dropped through the market (fills / triggers at once): ask
-	confirm_orders: bool = True                # an order from the ticket or the "+" menu (ticket.py): ask before sending
+	confirm_orders: bool = True                # an order from the ticket (ticket.py): ask before sending
+	confirm_menu: bool | None = None           # one from the "+" menu (a setting of its own since 2026-12-08; None: an
+	                                           # older file's, as its confirm_orders, which was for both)
 	default_qty: int = 100                     # shares a new ticket / the "+" menu starts with (then the last one sent)
 	plan_style: str = "dashed"                  # the planned lines (target, entry, stop, stop limit)
 	order_active_style: str = "solid"           # order lines of open / partly filled orders
@@ -166,6 +168,10 @@ class OrderSettings(msgspec.Struct, kw_only=True):
 		if style is None:
 			style = self.lines[name] = default_lines()[name]
 		return style
+
+	def __post_init__(self) -> None:
+		if self.confirm_menu is None:
+			self.confirm_menu = self.confirm_orders
 
 	def binding(self, action: str) -> LevelBinding:
 		"""How a level action is set on the chart (the default one if the settings file has none)."""

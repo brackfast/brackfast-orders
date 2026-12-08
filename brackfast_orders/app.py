@@ -36,7 +36,7 @@ SETTINGS_TABS = {
 	"Chart": ("up_color", "down_color", "background", "axis_background", "show_watermark", "show_ohlcv", "session",
 		"show_session_badge", "show_sessions", "premarket_color", "postmarket_color", "show_volume", "volume_up", "volume_down"),
 	"Lines": ("lines", "plan_style", "order_active_style", "order_inactive_style"),
-	"Orders": ("confirm_cancel", "confirm_close", "warn_marketable", "confirm_orders", "default_qty", "link_orders",
+	"Orders": ("confirm_cancel", "confirm_close", "warn_marketable", "confirm_orders", "confirm_menu", "default_qty", "link_orders",
 		"show_partial_levels", "max_risk", "daily_loss_limit", "show_day_pl", "show_position_pl", "max_entries", "stop_entries"),
 	"Hotkeys": ("hotkeys", "level_bindings"),
 }
@@ -321,7 +321,7 @@ class BrackfastApp:
 			return
 		_kind, cmds, text, marketable = request
 		ticket_mod.remember(cmds)
-		self._send_ticket(cmds, text, self.settings.confirm_orders or bool(marketable))
+		self._send_ticket(cmds, text, bool(self.settings.confirm_menu) or bool(marketable))
 
 	def _splitter(self, width: float, bottom_h: float, most: float) -> None:
 		"""The bar between the chart (with the panel) and the tabs: dragged, it moves their border; the height is
@@ -596,11 +596,14 @@ class BrackfastApp:
 				if imgui.is_item_hovered():
 					imgui.set_tooltip("An order line dropped through the current price (a sell limit below the bid, a\n"
 						"buy limit above the ask, a stop already passed): asks before the order is moved.")
-				_, s.confirm_orders = imgui.checkbox("Confirm orders from the order ticket and the \"+\" menu",
-					s.confirm_orders)
+				_, s.confirm_orders = imgui.checkbox("Confirm orders from the order ticket", s.confirm_orders)
 				if imgui.is_item_hovered():
-					imgui.set_tooltip("Before an order from the ticket or the \"+\" at the price axis is sent. A limit\n"
-						"that would fill at once is always asked.")
+					imgui.set_tooltip("Before an order from the ticket is sent. A limit that would fill at once is\n"
+						"always asked.")
+				_, s.confirm_menu = imgui.checkbox("Confirm orders from the \"+\" menu", s.confirm_menu)
+				if imgui.is_item_hovered():
+					imgui.set_tooltip("Before an order picked in the menu of the \"+\" at the price axis is sent. A\n"
+						"limit that would fill at once is always asked.")
 				imgui.set_next_item_width(imgui.get_font_size() * 6)
 				changed, qty = imgui.input_int("Order ticket's quantity (shares)", s.default_qty, 0, 0)
 				if changed:
