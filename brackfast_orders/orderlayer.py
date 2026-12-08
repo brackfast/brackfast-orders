@@ -6,8 +6,9 @@ Call it inside the price pane's implot plot (between begin_plot and end_plot): `
 for lines of the chart's own (bid / ask) and ``draw``. The host (the chart) gives: ``session`` (an account, account.py,
 with quotes and ``price``), ``settings`` (OrderSettings), ``symbol``, ``last_close``, ``tag(price, color, prefix,
 kind)`` (a price label on the axis), ``stroke(line)`` (color u32, width, dash), ``hex(value)`` (a "#RRGGBB" color),
-``pnl_color(positive)``. What the user asks of the orders (an x clicked, a line dropped through the market) lands in
-``close_request`` for the panel to send or confirm.
+``pnl_color(positive)``. What the user asks of the orders (an x clicked, a line dropped through the market, a new
+quantity typed into the field a click on an order's tag opens: qtyedit.py) lands in ``close_request`` for the panel to
+send or confirm.
 """
 from __future__ import annotations
 
@@ -21,10 +22,14 @@ from imgui_bundle import imgui, implot
 from brackfast_gateway.protocol import FINAL, CancelOrder, ClosePosition, Order, ReplaceOrder
 
 from . import bracket, partial
+from .qtyedit import QtyEdit
 from .chart import (
 	GRAB, INVISIBLE, PARTIAL_LABEL, PARTIAL_STEP, REPLACE_WAIT, TICK, _line, fmt_price, order_price, u32,
 )
 from .settings import ACTIVE_STATUSES, LineStyle
+
+
+CLICK_PX = 4.0                                     # px the mouse may move between press and release of a click on a tag
 
 
 def plot_px() -> tuple[float, float, float, float]:
@@ -63,6 +68,8 @@ class OrderLayer:
 		self._tools_held_now: set[str] = set()
 		self._drag: dict[str, float] = {}                  # order id -> price while its line is held
 		self._replaced: dict[str, tuple[float, float]] = {}    # order id -> (price, monotonic) after a drop
+		self.qty = QtyEdit()                               # an order's quantity: a click on its tag (2026-12-08)
+		self._pressed: tuple[str, imgui.ImVec2, bool] | None = None   # an order line held: (id, where, on its tag)
 
 	@property
 	def session(self) -> Any:
@@ -126,6 +133,13 @@ class OrderLayer:
 		self.plan_lines()
 		if self.ticket is not None:
 			self.ticket.lines(self)
+		if not self.can_act:
+			self.qty.close()
+		welcome = getattr(self.session, "welcome", None)
+		got = self.qty.draw(self.session.orders, "", getattr(welcome, "broker", ""))  # the field a tag's click opened
+		if got is not None:
+			cmds, text = got
+			self.close_request = (cmds, text, False)  # sent as a drag's replace is (the host's request)
 
 	def hline(self, price: float, line: LineStyle, *, label: str = "", label_fill: imgui.ImVec4 | None = None,
 			label_right: float = 70.0, tag_prefix: str = "", tag_kind: str = "", closable: bool = False,
@@ -436,11 +450,23 @@ class OrderLayer:
 		if drag is None:
 			return
 		changed, value, hovered, held = drag
+		m = imgui.get_io().mouse_pos
 		if held:
+			if o.id not in self._tools_held:         # just pressed: where, and whether on its tag (a click opens the
+				box = self._tag_box(o.id)            # quantity field, a drag moves the price)
+				self._pressed = (o.id, imgui.ImVec2(m.x, m.y), box is not None and box[0].x <= m.x <= box[1].x
+					and box[0].y <= m.y <= box[1].y)
 			lo, hi = self._bounds(o)                 # a bracket's orders stay on their sides (the broker refuses else)
 			self._drag[o.id] = min(max(bracket.round_price(value), lo), hi)
 			return
 		dropped = self._drag.pop(o.id, None)
+		pressed = self._pressed if self._pressed is not None and self._pressed[0] == o.id else None
+		if dropped is not None and pressed is not None:
+			self._pressed = None
+			if pressed[2] and abs(m.x - pressed[1].x) <= CLICK_PX and abs(m.y - pressed[1].y) <= CLICK_PX:
+				box = self._tag_box(o.id)            # a click on the tag: the field under it, nothing moved
+				self.qty.open(o, imgui.ImVec2(box[0].x, box[1].y + 2) if box is not None else None)
+				return
 		if dropped is None or abs(dropped - (order_price(o) or 0)) < 1e-9:
 			return
 		if o.type in ("stop", "stop_limit"):
@@ -463,6 +489,10 @@ class OrderLayer:
 		self._replaced[o.id] = (dropped, time.monotonic())
 		self.session.send(cmd)
 		self.session.note("info", f"{o.symbol} {o.id}: moved to {fmt_price(dropped)}")
+
+	def _tag_box(self, owner: str) -> tuple[imgui.ImVec2, imgui.ImVec2] | None:
+		"""Where the tag of ``owner`` (an order's id) was last frame."""
+		return next(((b0, b1) for key, b0, b1 in self._label_owners if key == owner), None)
 
 	def _partial_moves_into_price(self, o: Order, price: float) -> str:
 		"""A take profit moved to ``price`` takes its bracket's Cancel Partial level along (its percentage kept); why

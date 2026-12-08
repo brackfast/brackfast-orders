@@ -19,7 +19,7 @@ from imgui_bundle import hello_imgui, imgui, immapp, implot
 from brackfast_gateway.autostart import GatewayStarter
 from brackfast_gateway.protocol import FINAL, CancelOrder, ClosePosition
 
-from . import __version__, about, edition, look, redact, settings as settings_mod, ticket as ticket_mod, updates
+from . import __version__, about, edition, look, qtyedit, redact, settings as settings_mod, ticket as ticket_mod, updates
 from .chart import BUY, SELL, ChartView, fmt_price, rgba, to_hex
 from .connectors import Connector, GatewayConnector
 from .panel import (GREEN, GREY, RED, WARN, BracketPanel, begin_dialog, clicked_outside, in_this_window, key_label,
@@ -249,6 +249,7 @@ class BrackfastApp:
 		self.session.daily_loss_limit = self.settings.daily_loss_limit
 		with self.session.lock:
 			self.partial.advance()
+			qtyedit.follow_up(self.session)          # a bracket placed again with a new quantity (Alpaca), once cancelled
 			self._top_bar()
 			avail = imgui.get_content_region_avail()
 			panel_w = panel_width() + (imgui.get_style().scrollbar_size if self.panel_scrolls else 0.0)
