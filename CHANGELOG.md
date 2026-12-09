@@ -18,6 +18,11 @@ before tagging `vX.Y.Z`; the newest comes first.
   Orders was set to IB Gateway, its host, port and client id go to the gateway's settings at the first start, and
   the Log says what to choose there.
 
+- **Cancel Partial with Interactive Brokers**: IB keeps a bracket's take profit and stop loss for the shares
+  filled when the rest of the entry is cancelled. Brackfast Orders now leaves them as they are, instead of
+  cancelling them and sending new ones: the shares no longer go without a stop for a moment, and there is never a
+  second stop loss for the same shares.
+
 ## 0.6.2
 
 - **Linux: the window fills its frame.** 0.6.1 could sit smaller and off-center inside a black system window, where

@@ -108,6 +108,24 @@ def test_legs_kept_by_the_broker_are_cancelled_too_then_exits():
 	assert isinstance(s.sent[-1], SubmitOco) and s.sent[-1].qty == 4
 
 
+def test_legs_kept_for_exactly_the_shares_bought_stay_and_no_oco():
+	"""Interactive Brokers: the legs follow the filled quantity and survive the entry's cancel (paper test 2026-12-09):
+	a new OCO would come on top of them."""
+	s = FakeSession()
+	long_bracket(s, filled=4, status="partially_filled")
+	w, clock = watch(s)
+	s.quote(106, 106.05)
+	w.advance()
+	s.put(id="b1", role="entry", limit_price=100.0, filled_qty=4, status="canceled")
+	s.put(id="b1.tp", role="take_profit", side="sell", limit_price=110.0, parent_id="b1", status="open", qty=4)
+	s.put(id="b1.sl", role="stop_loss", side="sell", type="stop", stop_price=95.0, parent_id="b1", status="held", qty=4)
+	w.advance()
+	clock[0] = partial.LEGS_WAIT + 0.1
+	w.advance()
+	assert s.sent == [CancelOrder(id="b1")] and not w.jobs and "b1" in w.done
+	assert "kept by the broker for the 4 shares" in s.notes[-1][1]
+
+
 def test_short_dragged_level_and_nothing_sent_when_it_filled_completely():
 	s = FakeSession()
 	s.put(id="s1", role="entry", side="sell", limit_price=100.0, filled_qty=3, status="partially_filled")

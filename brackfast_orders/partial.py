@@ -5,8 +5,10 @@ the shares bought. Without it the bracket's exits wait for shares that may never
 none until the entry fills completely.
 
 Cancelled first, sent after (as Split Bracket): the broker refuses exits for shares other exits still hold. The
-entry's cancel takes its legs along; legs still working ``LEGS_WAIT`` after the entry is final (a broker keeping them
-for the shares bought) are cancelled too. Nothing is sent when an exit filled meanwhile, the entry filled completely
+entry's cancel takes its legs along (Alpaca). A broker that keeps both legs, each for exactly the shares bought
+(Interactive Brokers sizes them to the filled quantity and keeps them: IB-PARTIAL-BRACKETS.md in brackfast-gateway),
+has already done the job: they stay, and no OCO is sent (it would come on top of them: twice the shares in stops).
+Legs still working ``LEGS_WAIT`` after the entry is final with another quantity are cancelled, then exits sent. Nothing is sent when an exit filled meanwhile, the entry filled completely
 (its bracket stays as it is), the connection dropped or ``WAIT`` passed. No imgui: the app calls ``advance`` each
 frame, the chart draws ``levels`` and calls ``set_pct``."""
 from __future__ import annotations
@@ -227,6 +229,12 @@ class PartialWatch:
 			if job.entry_final_at is None:
 				job.entry_final_at = now
 			working = [o for o in legs if o.status not in FINAL]
+			if (not job.legs_cancelled and entry.filled_qty > 0 and len(working) == 2
+					and all(o.qty == entry.filled_qty for o in working)):
+				self._finish(entry_id)           # the broker kept the exits, sized to the shares bought
+				session.note("info", f"{entry.symbol}: the rest of {entry_id} cancelled; its take profit and stop "
+					f"loss stay, kept by the broker for the {entry.filled_qty:g} shares bought")
+				return
 			if not working:
 				self._finish(entry_id)
 				if entry.filled_qty <= 0:

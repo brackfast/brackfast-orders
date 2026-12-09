@@ -121,7 +121,9 @@ The panel next to the chart:
 - Cancel Partial % TP (a field under Time in Force; 0 = off): when a bracket's entry is only
   partly filled and the price then moves this far toward the target (a percentage of the way from the
   entry to the target), the rest of the entry is cancelled and the shares filled get exits of their
-  own: a take profit and a stop loss at the bracket's prices, for exactly those shares. Each working
+  own: a take profit and a stop loss at the bracket's prices, for exactly those shares. With Interactive
+  Brokers, the bracket's take profit and stop loss already follow the shares filled and stay when the
+  rest is cancelled: they are kept, and no new ones are sent. Each working
   bracket shows its level as a dotted line on the chart, joined to its take profit; drag it to move
   that bracket's level (dropped where the price already is, with the entry partly filled, it asks
   first: it would act at once), or click the x on its tag to switch Cancel Partial off for that bracket
