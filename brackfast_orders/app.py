@@ -1301,8 +1301,10 @@ def parse_timeframe(text: str) -> str | None:
 		tf = f"{n // 60}h" if n >= 60 and n % 60 == 0 else f"{n}m"
 	elif unit == "h":
 		tf = "1D" if n == 24 else f"{n}h"
+	elif n == 1:
+		tf = "1D"                                # (one day: series.py has N days since 2026-12-10, Brackfast Charts' charts)
 	else:
-		tf = f"{n}D"
+		return None
 	try:
 		timeframe_seconds(tf)
 	except ValueError:

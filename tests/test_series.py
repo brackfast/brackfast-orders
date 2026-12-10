@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -152,3 +152,38 @@ def test_official_bar_of_the_last_minute_of_a_bucket_after_the_next_bucket_began
 	s.add(bar(ts(14, 34), 157.0, 157.3, 156.95, 157.2, 120, True))     # Alpaca's bar of 14:34
 	assert s.rows[0] == [157.0, 157.3, 156.9, 157.2, 620]
 	assert s.rows[1] == [157.2, 157.2, 157.2, 157.2, 10]
+
+
+def test_n_days_weeks_and_months():
+	from datetime import date
+	from brackfast_orders.series import NY, day_unit, is_days, source_timeframe, timeframe_seconds
+
+	def start(day: date, tf: str) -> date:
+		return bucket(datetime(day.year, day.month, day.day, 15, tzinfo=timezone.utc), tf).astimezone(NY).date()
+
+	assert day_unit("3W") == (3, "W") and day_unit("12M") == (12, "M") and day_unit("1m") is None
+	assert is_days("2D") and not is_days("13M") and not is_days("0D") and not is_days("2h")
+	assert timeframe_seconds("2W") == 14 * 86400 and timeframe_seconds("3M") == 93 * 86400
+	assert source_timeframe("6M") == "1D"
+	with pytest.raises(ValueError):
+		timeframe_seconds("53W")
+	assert start(date(2026, 3, 15), "1D") == date(2026, 3, 15)            # a day: its date, a weekend's too
+	assert start(date(2026, 11, 14), "3M") == date(2026, 10, 1)           # quarters, halves, years
+	assert start(date(2026, 5, 31), "6M") == date(2026, 1, 1) and start(date(2026, 7, 1), "6M") == date(2026, 7, 1)
+	assert start(date(1962, 8, 9), "12M") == date(1962, 1, 1)             # before 1970 too
+	assert start(date(2026, 12, 10), "2W") == start(date(2026, 12, 20), "2W") == date(2026, 12, 7) != start(date(2026, 12, 2), "2W")
+	# N days: N weekdays, a weekend in the bar before it; every bar starts on a weekday and holds N of them
+	starts = [start(date(2026, 11, 2) + timedelta(days=k), "3D") for k in range(28)]
+	assert all(d.weekday() < 5 for d in starts)
+	weekdays = [date(2026, 11, 2) + timedelta(days=k) for k in range(28) if (date(2026, 11, 2) + timedelta(days=k)).weekday() < 5]
+	groups = [s for s in sorted(set(start(d, "3D") for d in weekdays))]
+	counts = [sum(1 for d in weekdays if start(d, "3D") == g) for g in groups]
+	assert set(counts[1:-1]) == {3}
+
+
+def test_two_week_series_from_daily_bars():
+	s = Series("SPY", "2W")
+	days = [BarData(datetime(2026, 11, d, 5, tzinfo=timezone.utc), 10, 20, 5, 11, 100) for d in range(2, 28) if datetime(2026, 11, d).weekday() < 5]
+	s.set_history(days, received=datetime(2026, 11, 28, 15, tzinfo=timezone.utc))
+	assert len(s.ts) in (2, 3) and sum(r[4] for r in s.rows) == 100 * len(days)
+	assert all((b - a).days == 14 for a, b in zip(s.ts, s.ts[1:]))

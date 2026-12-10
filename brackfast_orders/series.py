@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -22,31 +22,43 @@ SOURCE_MINUTES = (60, 30, 15, 5, 1)                    # intervals the gateways 
 REGULAR_OPEN = (9 * 60 + 30) * 60                      # 9:30 New York, seconds after midnight
 CORRECTABLE = timedelta(minutes=5)                      # complete bars (and corrections) still change bars this far back
 DAYS = ("1D", "1W", "1M")                              # a day, a week (from Monday), a month: built from daily bars
+DAY_UNITS = {"D": 365, "W": 52, "M": 12}               # N days (trading days), weeks, months: N up to these
+_MONDAY = 4                                             # 1970-01-05, a Monday, as days since 1970-01-01
+
+
+def day_unit(timeframe: str) -> tuple[int, str] | None:
+	"""(N, "D" / "W" / "M") for a timeframe of N days, weeks or months ("2D", "3W", "6M"); None for others."""
+	m = re.fullmatch(r"(\d+)([DWM])", timeframe)
+	if m is None or not 1 <= int(m.group(1)) <= DAY_UNITS[m.group(2)]:
+		return None
+	return int(m.group(1)), m.group(2)
+
+
+def is_days(timeframe: str) -> bool:
+	"""Whether a timeframe is built from daily bars (N days, weeks or months): no trading hours, dates only."""
+	return day_unit(timeframe) is not None
 
 
 def timeframe_seconds(timeframe: str) -> int:
-	"""Length of a timeframe: "<N>m" (1 - 1440), "<N>h" (1 - 24), "1D", "1W" or "1M" (a month: 31 days, its longest).
-	ValueError for anything else."""
-	if timeframe == "1W":
-		return 7 * 86400
-	if timeframe == "1M":
-		return 31 * 86400
-	m = re.fullmatch(r"(\d+)(m|h|D)", timeframe)
+	"""Length of a timeframe: "<N>m" (1 - 1440), "<N>h" (1 - 24), "<N>D" (1 - 365), "<N>W" (1 - 52) or "<N>M"
+	(1 - 12; a month: 31 days, its longest). ValueError for anything else."""
+	unit = day_unit(timeframe)
+	if unit is not None:
+		return unit[0] * {"D": 86400, "W": 7 * 86400, "M": 31 * 86400}[unit[1]]
+	m = re.fullmatch(r"(\d+)(m|h)", timeframe)
 	if m is not None:
-		n, unit = int(m.group(1)), m.group(2)
-		if unit == "m" and 1 <= n <= 1440:
+		n, unit_ = int(m.group(1)), m.group(2)
+		if unit_ == "m" and 1 <= n <= 1440:
 			return n * 60
-		if unit == "h" and 1 <= n <= 24:
+		if unit_ == "h" and 1 <= n <= 24:
 			return n * 3600
-		if unit == "D" and n == 1:
-			return 86400
-	raise ValueError(f"timeframe {timeframe!r}: <N>m, <N>h, 1D, 1W or 1M")
+	raise ValueError(f"timeframe {timeframe!r}: <N>m, <N>h, <N>D, <N>W or <N>M")
 
 
 def source_timeframe(timeframe: str, regular: bool = False) -> str:
 	"""The interval to request for a timeframe: the largest one the gateways deliver that divides it (and,
 	for regular hours, 9:30): 45m from 15m bars, 7m from 1m bars, 4h from 1h bars."""
-	if timeframe in DAYS:
+	if is_days(timeframe):
 		return "1D"
 	minutes = timeframe_seconds(timeframe) // 60
 	for c in SOURCE_MINUTES:
@@ -83,13 +95,30 @@ def bucket(ts: datetime, timeframe: str, regular: bool = False) -> datetime:
 	"""Start of the bar ``ts`` belongs to. Intraday: counted from New York midnight (for the gateway's
 	intervals the same as UTC, the offset being whole hours), with regular hours from 9:30, so the
 	session's first bar starts at the open (hourly: 9:30, 10:30, ...). Daily: New York midnight; weekly: Monday's,
-	monthly: the first day's."""
-	if timeframe in DAYS:
-		ny = ts.astimezone(NY)
-		day = datetime(ny.year, ny.month, 1 if timeframe == "1M" else ny.day, tzinfo=NY)
-		if timeframe == "1W":
-			day = datetime.combine(day.date() - timedelta(days=day.weekday()), day.time(), NY)
-		return day.astimezone(timezone.utc)
+	monthly: the first day's. N of them counted from a fixed start, so a bar's start depends on its time alone: N
+	months from January 1970 (3M: quarters, 12M: years), N weeks from Monday 5 Jan 1970, N days as N weekdays from
+	then (holidays are not known: such a bar has fewer days)."""
+	unit = day_unit(timeframe)
+	if unit is not None:
+		n, kind = unit
+		ny = ts.astimezone(NY).date()
+		if (n, kind) == (1, "D"):
+			start = ny                                         # a day: its date (a weekend's too)
+		elif kind == "M":
+			k = (ny.year - 1970) * 12 + ny.month - 1
+			k -= k % n
+			start = date(1970 + k // 12, k % 12 + 1, 1)
+		else:
+			days = (ny - date(1970, 1, 1)).days - _MONDAY       # days since that Monday
+			if kind == "W":
+				weeks = days // 7
+				start = date(1970, 1, 5) + timedelta(weeks=weeks - weeks % n)
+			else:
+				week, wd = divmod(days, 7)
+				k = week * 5 + min(wd, 4)                      # weekdays since then (a weekend: its Friday)
+				k -= k % n
+				start = date(1970, 1, 5) + timedelta(days=k // 5 * 7 + k % 5)
+		return datetime(start.year, start.month, start.day, tzinfo=NY).astimezone(timezone.utc)
 	step = timeframe_seconds(timeframe)
 	epoch = int(ts.timestamp())
 	offset = ny_offset(epoch)
@@ -111,7 +140,7 @@ class Series:
 		timeframe_seconds(timeframe)             # ValueError for an unknown one
 		self.symbol = symbol
 		self.timeframe = timeframe
-		self.regular = regular and timeframe not in DAYS
+		self.regular = regular and not is_days(timeframe)
 		self.name = ""                          # the instrument's name from the gateway (Bars.name), "" unknown
 		self.ts: list[datetime] = []
 		self.rows: list[list[float]] = []        # [open, high, low, close, volume]
