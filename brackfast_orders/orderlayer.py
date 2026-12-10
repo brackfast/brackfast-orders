@@ -140,6 +140,19 @@ class OrderLayer:
 		if got is not None:
 			cmds, text = got
 			self.close_request = (cmds, text, False)  # sent as a drag's replace is (the host's request)
+		self.end_frame()
+
+	def end_frame(self) -> None:
+		"""After this frame's lines: a drag whose line was not held this frame is over. Its order went while it was
+		held (filled, cancelled), or its line was left out: nothing lets it go else, and ``holding`` stayed true for
+		good, so the chart under it no longer panned or zoomed (Brackfast Charts, 2026-12-10)."""
+		for key in [k for k in self._drag if k not in self._tools_held_now]:
+			del self._drag[key]
+
+	def idle(self) -> None:
+		"""A frame without ``draw`` (orders not shown, not connected): nothing under the mouse, nothing held."""
+		self.tool_hovered = self.close_hovered = self.dragging_level = False
+		self.end_frame()
 
 	def hline(self, price: float, line: LineStyle, *, label: str = "", label_fill: imgui.ImVec4 | None = None,
 			label_right: float = 70.0, tag_prefix: str = "", tag_kind: str = "", closable: bool = False,
