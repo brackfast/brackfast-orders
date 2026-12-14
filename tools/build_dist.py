@@ -197,8 +197,12 @@ def install_packages(target: dict, out: Path) -> None:
 		cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
 	lines = [line for line in req.read_text(encoding="utf-8").splitlines() if "brackfast-gateway" not in line]
 	req.write_text("\n".join(lines) + "\n", encoding="utf-8")
-	subprocess.run(["uv", "pip", "install", "--quiet", "--target", str(out), "--python-platform", target["platform"],
-		"--python-version", PYTHON, "--only-binary", ":all:", "--no-deps", "-r", str(req)], cwd=ROOT, check=True)
+	# --python: a plain CPython of that version. Without it uv takes its default interpreter's ABI, and where that is
+	# a free-threaded one (3.14t) it asks for cp313t wheels: imgui-bundle has none (the build stopped), numpy has
+	# (wheels that the bundled 3.13 cannot load). Found in Charts' Linux test, 2026-12-14.
+	subprocess.run(["uv", "pip", "install", "--quiet", "--target", str(out), "--python", f"cpython-{PYTHON}",
+		"--python-platform", target["platform"], "--python-version", PYTHON, "--only-binary", ":all:", "--no-deps",
+		"-r", str(req)], cwd=ROOT, check=True)
 	shutil.rmtree(out / "bin", ignore_errors=True)               # console scripts with this machine's paths
 
 
@@ -294,7 +298,9 @@ def build(system: str, as_dir: bool) -> Path:
 		writer: Writer = DirWriter(dist)
 	else:
 		out = dist / f"{top()}-{v}-{date.today():%Y%m%d}-{target['archive']}"
-		writer = ZipWriter(out) if out.suffix == ".zip" else TarWriter(out)
+		# written as .part, renamed when complete: a build that stops leaves no archive that looks whole (2026-12-14)
+		part = out.with_name(out.name + ".part")
+		writer = ZipWriter(part) if out.suffix == ".zip" else TarWriter(part)
 	with tarfile.open(python) as tar:                            # the Python: python/... in the release archive
 		for m in tar:
 			if any(f"/{s}" in f"/{m.name}" for s in SKIP_PYTHON):
@@ -333,6 +339,8 @@ def build(system: str, as_dir: bool) -> Path:
 	licenses = licenses.replace("\r\n", "\n")          # stdout on Windows has \r\n already: once, not \r\r\n
 	writer.file("THIRD-PARTY-LICENSES.txt", (licenses.replace("\n", "\r\n") if system == "windows" else licenses).encode())
 	writer.close()
+	if not as_dir:
+		part.replace(out)
 	size = sum(p.stat().st_size for p in out.rglob("*")) if out.is_dir() else out.stat().st_size
 	print(f"  -> {out.relative_to(ROOT)} ({size / 1e6:.0f} MB)")
 	return out
