@@ -28,7 +28,7 @@ from .series import CHART_TIMEFRAMES, NY, timeframe_seconds
 from .partial import PartialWatch
 from .session import Session
 from .symbols import LIST_WIDTH, SymbolList
-from .titlebar import round_corners, set_app_id, set_window_icon, title_bar
+from .titlebar import follow_os_windows, round_corners, set_app_id, set_window_icon, title_bar
 
 # The settings each tab of the settings dialog shows: what its Defaults button sets back
 SETTINGS_TABS = {
@@ -190,9 +190,11 @@ class BrackfastApp:
 	def _pre_new_frame() -> None:
 		"""Before each frame: the OS windows' rounded corners, and no docking (a window dragged onto another
 		became tabs of one window that could not be separated again). Each frame, as hello_imgui switches it on
-		after post_init; off, imgui also undocks what was docked."""
+		after post_init; off, imgui also undocks what was docked. On Linux: imgui takes the OS windows' real places
+		(``follow_os_windows``)."""
 		imgui.get_io().config_flags &= ~imgui.ConfigFlags_.docking_enable
 		round_corners()
+		follow_os_windows()
 
 	@staticmethod
 	def _post_init() -> None:

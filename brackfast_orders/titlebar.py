@@ -209,6 +209,70 @@ def round_corners() -> None:
 		log.debug("rounded corners: %s", exc)
 
 
+# Linux (X11): the window manager may put an OS window elsewhere than asked. imgui's GLFW backend makes every
+# window of ours a "dialog" (_NET_WM_WINDOW_TYPE_DIALOG, ImGui_ImplGlfw_SetWindowFloating), which Cinnamon / Muffin
+# keeps wholly inside the work area: a title bar dragged so that the window would reach under the panel, or F11
+# asking for the whole monitor, ends with the OS window clamped. The backend ignores the move the window manager
+# reports right after its own (IgnoreWindowPosEventFrame), so imgui kept its own place and every click landed off by
+# the difference (found in the Linux test, 2026-12-14). Before each frame, an OS window whose place has differed
+# from imgui's for FOLLOW_FRAMES frames, with no mouse button down, is taken as it is: imgui moves its window there.
+FOLLOW_FRAMES = 3                                   # a move of ours still on its way is not undone
+_follow: dict[int, tuple[tuple[int, int, int, int], int]] = {}   # viewport id -> (OS rect seen, frames seen)
+_follow_ready = False                               # glfwGetWindowPos / Size given their types
+
+
+def follow_os_windows() -> None:
+	"""Before every frame (callbacks.pre_new_frame), Linux only: imgui takes each OS window's real place and size."""
+	if not sys.platform.startswith("linux"):
+		return
+	global _follow_ready
+	lib = _glfw()
+	if lib is None:
+		return
+	try:
+		if not _follow_ready:
+			for name in ("glfwGetWindowPos", "glfwGetWindowSize"):
+				f = getattr(lib, name)
+				f.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+				f.restype = None
+			_follow_ready = True
+		if any(imgui.is_mouse_down(b) for b in range(3)):    # a drag of ours: once it ends
+			return
+		main = imgui.get_main_viewport().id_
+		seen = {}
+		for viewport in imgui.get_platform_io().viewports:
+			if viewport.id_ == main or not viewport.platform_window_created:
+				continue
+			if viewport.flags & imgui.ViewportFlags_.is_minimized:
+				continue
+			handle = _pointer(viewport.platform_handle)
+			if not handle:
+				continue
+			x, y, w, h = ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_int()
+			lib.glfwGetWindowPos(handle, ctypes.byref(x), ctypes.byref(y))
+			lib.glfwGetWindowSize(handle, ctypes.byref(w), ctypes.byref(h))
+			rect = (x.value, y.value, w.value, h.value)
+			if w.value <= 0 or h.value <= 0:
+				continue
+			p, s = viewport.pos, viewport.size
+			moved = abs(p.x - rect[0]) >= 1 or abs(p.y - rect[1]) >= 1
+			resized = abs(s.x - rect[2]) >= 1 or abs(s.y - rect[3]) >= 1
+			if not (moved or resized):
+				continue
+			last, count = _follow.get(viewport.id_, (None, 0))
+			count = count + 1 if last == rect else 1
+			seen[viewport.id_] = (rect, count)
+			if count >= FOLLOW_FRAMES:
+				viewport.platform_request_move = moved
+				viewport.platform_request_resize = resized
+				log.debug("OS window %08X: imgui had %s, the OS %s", viewport.id_, (p.x, p.y, s.x, s.y), rect)
+				del seen[viewport.id_]
+		_follow.clear()
+		_follow.update(seen)
+	except Exception as exc:                            # never break a frame over this
+		log.debug("follow OS windows: %s", exc)
+
+
 def minimize_os_window(viewport: imgui.ImGuiViewport) -> None:
 	"""Minimize the OS window an imgui window lives in (restored from the taskbar)."""
 	lib = _glfw()
@@ -223,7 +287,10 @@ class _GLFWimage(ctypes.Structure):
 	_fields_ = [("width", ctypes.c_int), ("height", ctypes.c_int), ("pixels", ctypes.c_void_p)]
 
 
-_icon_set: set[int] = set()                         # windows (GLFWwindow*) that have the icon
+# OS windows (GLFWwindow*) that have the icon -> the viewport they were set for: a closed window's GLFWwindow* is
+# given again to a new one (the splash's to the first layout window, which then had no icon: the Linux test,
+# 2026-12-14), so a pointer counts as done only for the same viewport
+_icon_set: dict[int, int] = {}
 _icon_images: Any = None                            # the GLFWimage array and its pixel buffers (kept alive)
 
 
@@ -244,9 +311,9 @@ def set_window_icon(viewport: imgui.ImGuiViewport) -> None:
 	global _icon_images
 	lib = _glfw()
 	handle = _pointer(viewport.platform_handle) if lib is not None else 0
-	if not handle or handle in _icon_set:
+	if not handle or _icon_set.get(handle) == viewport.id_:
 		return
-	_icon_set.add(handle)
+	_icon_set[handle] = viewport.id_
 	if _icon_images is None:
 		import base64
 		import zlib
