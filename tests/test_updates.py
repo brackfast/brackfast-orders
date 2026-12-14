@@ -179,3 +179,40 @@ def test_helper_swaps_the_folders_once_the_program_ended(tmp_path):
 	assert (old / updates.PROGRAM).read_bytes() == b"old program" and (old / "settings-stay-elsewhere.txt").exists()
 	assert not (tmp_path / "brackfast-orders-beta.new").exists()
 	assert "updated" in (tmp_path / "brackfast-orders-beta.update.log").read_text(), done
+
+
+def test_another_product_by_parameters(tmp_path):
+	"""Brackfast Charts (2026-12-14): its own archives (with a local version after "+", not compared), its name, its
+	launcher, its User-Agent, its own built check; the same signature check."""
+	names = ["brackfast-charts-0.1.0+g1a2b3c4-20261214-windows.zip", "brackfast-charts-0.1.1+g5e6f7a8.dirty-20261216-windows.zip",
+		"brackfast-orders-0.9.0-20261216-windows.zip"]
+	assert updates.newest(names, "brackfast-charts", "windows") == "0.1.1"
+	index = json.dumps({"files": [{"name": n} for n in names]}).encode()
+	u = updates.UpdateCheck(url="https://brackfast.io/download/index.json", current="0.1.0", fetch=lambda url: index,
+		system="windows", product="brackfast-charts", name="Brackfast Charts", program="brackfast-charts.cmd",
+		agent="BrackfastCharts", is_built=lambda: False)
+	u.run()
+	assert (u.state, u.latest, u.product) == (updates.AVAILABLE, "0.1.1", "brackfast-charts")
+	assert u.text == "Brackfast Charts 0.1.1 is available (this is 0.1.0)." and "sources" in u.why_not_installable()
+	assert u.download_url(names[1]) == f"https://brackfast.io/download/{names[1]}"
+	data = _archive("brackfast-charts", {"brackfast-charts/brackfast-charts.cmd": b"charts", "brackfast-charts/x": b""})
+	folder = tmp_path / "brackfast-charts"
+	folder.mkdir()
+	u = updates.UpdateCheck(url="https://brackfast.io/download/index.json", current="0.1.0", folder=folder,
+		public_key=PUBLIC, opener=_Opener(data), program="brackfast-charts.cmd", name="Brackfast Charts")
+	u.state, u.latest, u.entry = updates.AVAILABLE, "0.1.1", _entry(names[1], data)
+	u.download()
+	assert u.state == updates.READY and u.text == "Brackfast Charts 0.1.1 is ready: restart to use it."
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the cmd helper")
+def test_helper_waits_for_the_processes_named_too(tmp_path):
+	folder = _installed(tmp_path)
+	staged = tmp_path / "brackfast-orders-beta.new" / "brackfast-orders-beta"
+	staged.mkdir(parents=True)
+	(staged / updates.PROGRAM).write_bytes(b"new program")
+	app = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1)"])
+	gateway = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(4)"])     # ends after the app
+	script = updates.write_helper(app.pid, folder, staged, restart=False, also=(gateway.pid,))
+	subprocess.run(["cmd.exe", "/c", str(script)], capture_output=True, timeout=90, cwd=str(tmp_path))
+	assert gateway.poll() is not None and (folder / updates.PROGRAM).read_bytes() == b"new program"

@@ -16,6 +16,11 @@ sources) whose folder can be written:
    settings folder, not in the program's: they stay.
 
 ``BRACKFAST_UPDATE_URL`` replaces ``INDEX_URL`` (a test server): the signature check still applies.
+
+Brackfast Charts uses this too (brackfast_charts/updates.py, 2026-12-14): ``UpdateCheck`` takes the product
+("brackfast-charts"), the program's name, its launcher, the User-Agent, how it knows it is built and its download
+page; its helper also waits for the processes it names (the gateway Charts started, which runs from its folder).
+An archive's name may carry a local version after "+" (Charts' builds: 0.1.0+g1a2b3c4): it is not compared.
 """
 from __future__ import annotations
 
@@ -76,7 +81,8 @@ def is_prerelease(version: str) -> bool:
 def newest_entry(files: list[dict], product: str = "brackfast-orders", system: str = SYSTEM,
 		prereleases: bool = False) -> tuple[str, dict] | None:
 	"""(version, index entry) of the newest download for ``product`` on ``system`` (pre-releases only if asked)."""
-	pattern = re.compile(rf"^{re.escape(product)}-(\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?)-\d{{8}}-{re.escape(system)}\.")
+	pattern = re.compile(rf"^{re.escape(product)}-(\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?)(?:\+[0-9A-Za-z.]+)?-\d{{8}}-"
+		rf"{re.escape(system)}\.")
 	best: tuple | None = None
 	found = None
 	for entry in files:
@@ -132,8 +138,16 @@ class UpdateCheck:
 	and ``progress``."""
 
 	def __init__(self, url: str = INDEX_URL, current: str = __version__, fetch=None, system: str = SYSTEM,
-			folder: Path | None = None, public_key: str = PUBLIC_KEY, opener=None) -> None:
+			folder: Path | None = None, public_key: str = PUBLIC_KEY, opener=None, *, product: str = "",
+			name: str = "Brackfast Orders", program: str = PROGRAM, agent: str = "BrackfastOrders",
+			is_built=None, page: str = DOWNLOAD_PAGE) -> None:
 		self.url = url
+		self._product = product                   # the archives' name ("": Brackfast Orders', by its edition)
+		self.name = name                          # the program's name in the texts
+		self.program = program                    # the launcher an archive must have
+		self.agent = agent                        # the User-Agent's name (with the version: all that is sent)
+		self._built = is_built or built
+		self.page = page                          # the download page
 		self.current = current
 		self.system = system
 		self.state = IDLE
@@ -151,6 +165,8 @@ class UpdateCheck:
 
 	@property
 	def product(self) -> str:
+		if self._product:
+			return self._product
 		return "brackfast-orders-beta" if edition.BETA else "brackfast-orders"
 
 	# -- the check -------------------------------------------------------------------------------
@@ -175,10 +191,10 @@ class UpdateCheck:
 		current = version_key(self.current)
 		if found and current is not None and version_key(found[0]) > current:
 			self.entry = found[1]
-			self._done(AVAILABLE, found[0], f"Brackfast Orders {found[0]} is available (this is {self.current}).")
+			self._done(AVAILABLE, found[0], f"{self.name} {found[0]} is available (this is {self.current}).")
 			log.info("update check: %s available (running %s)", found[0], self.current)
 		else:
-			self._done(NEWEST, "", f"Brackfast Orders {self.current} is the newest version.")
+			self._done(NEWEST, "", f"{self.name} {self.current} is the newest version.")
 
 	def _done(self, state: str, latest: str, text: str) -> None:
 		with self._lock:
@@ -186,7 +202,7 @@ class UpdateCheck:
 			self.checked = datetime.now(timezone.utc)
 
 	def _get(self, url: str) -> bytes:
-		request = urllib.request.Request(url, headers={"User-Agent": f"BrackfastOrders/{self.current}",
+		request = urllib.request.Request(url, headers={"User-Agent": f"{self.agent}/{self.current}",
 			"Accept": "application/json"})
 		with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
 			return response.read(1_000_000)
@@ -195,7 +211,7 @@ class UpdateCheck:
 
 	def why_not_installable(self) -> str:
 		"""Why "Update and restart" can not run here ("" when it can): then the download page instead."""
-		if not built():
+		if not self._built():
 			return "Running from the sources: download the new version."
 		if sys.platform not in ("win32", "linux"):
 			return "No automatic update on this system: download the new version."
@@ -215,7 +231,7 @@ class UpdateCheck:
 		with self._lock:
 			if self.state != AVAILABLE:
 				return
-			self.state, self.progress, self.text = DOWNLOADING, 0.0, f"Downloading Brackfast Orders {self.latest} ..."
+			self.state, self.progress, self.text = DOWNLOADING, 0.0, f"Downloading {self.name} {self.latest} ..."
 		threading.Thread(target=self.download, name="update download", daemon=True).start()
 
 	def download(self) -> None:
@@ -226,7 +242,7 @@ class UpdateCheck:
 		try:
 			if not signed(self.entry, self.public_key):
 				raise UpdateError("the signature does not match: not installed")
-			url = urllib.parse.urljoin(self.url, name)
+			url = self.download_url(name)
 			size = int(self.entry["size"])
 			digest = hashlib.sha256()
 			got = 0
@@ -243,11 +259,11 @@ class UpdateCheck:
 			if staging.exists():
 				shutil.rmtree(staging)
 			top = unpack(part, staging)
-			if not (staging / top / PROGRAM).is_file():
-				raise UpdateError(f"the archive has no {top}/{PROGRAM}")
+			if not (staging / top / self.program).is_file():
+				raise UpdateError(f"the archive has no {top}/{self.program}")
 			self.staged = staging / top
 			with self._lock:
-				self.state, self.text = READY, f"Brackfast Orders {self.latest} is ready: restart to use it."
+				self.state, self.text = READY, f"{self.name} {self.latest} is ready: restart to use it."
 			log.info("update: %s downloaded, checked and unpacked to %s", name, staging)
 		except Exception as exc:
 			with self._lock:
@@ -257,13 +273,18 @@ class UpdateCheck:
 		finally:
 			part.unlink(missing_ok=True)
 
-	def restart(self, restart: bool = True) -> bool:
-		"""Start the helper that swaps the folders once this Brackfast has ended (the caller quits right after).
-		False: nothing staged."""
+	def download_url(self, name: str) -> str:
+		"""Where an archive of the index is downloaded from: next to the index. (The one place a subscriber's key
+		would go, should downloads ever need one; the check itself stays anonymous.)"""
+		return urllib.parse.urljoin(self.url, name)
+
+	def restart(self, restart: bool = True, also: tuple[int, ...] = ()) -> bool:
+		"""Start the helper that swaps the folders once this Brackfast has ended (the caller quits right after), and
+		the processes ``also`` (Charts: the gateway it started, from its folder). False: nothing staged."""
 		if self.state != READY or self.staged is None:
 			return False
 		folder = self.folder or install_dir()
-		script = write_helper(os.getpid(), folder, self.staged, restart)
+		script = write_helper(os.getpid(), folder, self.staged, restart, self.program, also)
 		log.info("update: restarting into %s (helper %s)", self.latest, script)
 		# in the folder above: Windows renames no folder that is a process's current one (and Brackfast's is often
 		# its own folder, started by a double-click or a shortcut)
@@ -275,7 +296,7 @@ class UpdateCheck:
 		return True
 
 	def _open_url(self, url: str):
-		request = urllib.request.Request(url, headers={"User-Agent": f"BrackfastOrders/{self.current}"})
+		request = urllib.request.Request(url, headers={"User-Agent": f"{self.agent}/{self.current}"})
 		return urllib.request.urlopen(request, timeout=60)
 
 
@@ -304,9 +325,12 @@ def unpack(archive: Path, target: Path) -> str:
 	return tops.pop()
 
 
-def write_helper(pid: int, folder: Path, new: Path, restart: bool = True) -> Path:
-	"""The script that swaps ``folder`` for ``new`` once process ``pid`` has ended, and starts the program.
-	Written next to the folder (``<folder>.update.cmd`` / ``.sh``); a log line in ``<folder>.update.log``."""
+def write_helper(pid: int, folder: Path, new: Path, restart: bool = True, program: str = PROGRAM,
+		also: tuple[int, ...] = ()) -> Path:
+	"""The script that swaps ``folder`` for ``new`` once process ``pid`` (and those in ``also``) has ended, and starts
+	``program`` in it. Written next to the folder (``<folder>.update.cmd`` / ``.sh``); a log line in
+	``<folder>.update.log``."""
+	pids = [pid, *[p for p in also if p and p != pid]]
 	old = folder.with_name(folder.name + ".old")
 	staging = new.parent
 	log_file = folder.with_name(folder.name + ".update.log")
@@ -316,17 +340,22 @@ def write_helper(pid: int, folder: Path, new: Path, restart: bool = True) -> Pat
 			# Windows' own tools by their full path: a PATH with other ones first (Git's find.exe) must not matter
 			"@echo off", '"%SystemRoot%\\System32\\chcp.com" 65001 >nul', 'cd /d "%~dp0"',
 			'set "SYS=%SystemRoot%\\System32"',
-			f'set "PID={pid}"', f'set "TARGET={folder}"', f'set "NEW={new}"', f'set "STAGE={staging}"',
+			f'set "TARGET={folder}"', f'set "NEW={new}"', f'set "STAGE={staging}"',
 			f'set "OLD={old}"', f'set "LOG={log_file}"', f'set "RESTART={1 if restart else 0}"',
 			"set /a WAITED=0",
-			":wait",                                         # until Brackfast has ended (at most 2 minutes)
-			'"%SYS%\\tasklist.exe" /FI "PID eq %PID%" /NH 2>nul | "%SYS%\\find.exe" "%PID%" >nul',
-			"if errorlevel 1 goto gone",
-			"set /a WAITED+=1",
-			"if %WAITED% GEQ 120 goto failed",
-			'"%SYS%\\ping.exe" -n 2 127.0.0.1 >nul',
-			"goto wait",
-			":gone",
+		]
+		for k, p in enumerate(pids):                         # until Brackfast (and ``also``) has ended (2 minutes at most)
+			lines += [
+				f":wait{k}",
+				f'"%SYS%\\tasklist.exe" /FI "PID eq {p}" /NH 2>nul | "%SYS%\\find.exe" "{p}" >nul',
+				f"if errorlevel 1 goto gone{k}",
+				"set /a WAITED+=1",
+				"if %WAITED% GEQ 120 goto failed",
+				'"%SYS%\\ping.exe" -n 2 127.0.0.1 >nul',
+				f"goto wait{k}",
+				f":gone{k}",
+			]
+		lines += [
 			'if exist "%OLD%" rmdir /S /Q "%OLD%"',
 			"set /a TRIES=0",
 			":swap",                                         # its files may stay locked a moment after it ended
@@ -348,7 +377,7 @@ def write_helper(pid: int, folder: Path, new: Path, restart: bool = True) -> Pat
 			'echo %DATE% %TIME% failed: the old version kept>>"%LOG%"',
 			":start",
 			'if "%RESTART%"=="0" goto end',
-			f'start "" "%TARGET%\\{PROGRAM}"',
+			f'start "" "%TARGET%\\{program}"',
 			":end",
 			'del "%~f0"',
 		]
@@ -360,17 +389,21 @@ def write_helper(pid: int, folder: Path, new: Path, restart: bool = True) -> Pat
 			return "'" + str(p).replace("'", "'\\''") + "'"
 		lines = [
 			"#!/bin/sh", 'cd "$(dirname "$0")"',
-			f"PID={pid}; TARGET={q(folder)}; NEW={q(new)}; STAGE={q(staging)}; OLD={q(old)}; LOG={q(log_file)}",
-			"i=0",
-			'while kill -0 "$PID" 2>/dev/null; do i=$((i+1)); [ $i -ge 240 ] && break; sleep 0.5; done',
-			'if kill -0 "$PID" 2>/dev/null; then echo "$(date) failed: still running" >>"$LOG"',
+			f"PIDS='{' '.join(map(str, pids))}'; TARGET={q(folder)}; NEW={q(new)}; STAGE={q(staging)}; OLD={q(old)}; "
+			f"LOG={q(log_file)}",
+			"i=0; LEFT=",
+			'for PID in $PIDS; do',
+			'  while kill -0 "$PID" 2>/dev/null; do i=$((i+1)); [ $i -ge 240 ] && break; sleep 0.5; done',
+			'  kill -0 "$PID" 2>/dev/null && LEFT="$LEFT $PID"',
+			'done',
+			'if [ -n "$LEFT" ]; then echo "$(date) failed: still running:$LEFT" >>"$LOG"',
 			'else rm -rf "$OLD"',
 			'  if mv "$TARGET" "$OLD"; then',
 			'    if mv "$NEW" "$TARGET"; then rm -rf "$STAGE"; echo "$(date) updated" >>"$LOG"',
 			'    else mv "$OLD" "$TARGET"; echo "$(date) failed: the old version kept" >>"$LOG"; fi',
 			'  else echo "$(date) failed: the old version kept" >>"$LOG"; fi',
 			"fi",
-			f'[ {1 if restart else 0} = 1 ] && nohup "$TARGET/{PROGRAM}" >/dev/null 2>&1 &',
+			f'[ {1 if restart else 0} = 1 ] && nohup "$TARGET/{program}" >/dev/null 2>&1 &',
 			'rm -f "$0"',
 		]
 		script.write_text("\n".join(lines) + "\n", encoding="utf-8")
