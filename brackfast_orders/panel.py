@@ -217,7 +217,7 @@ class BracketPanel:
 				"own at the bracket's target and stop. A line on the chart shows each bracket's level; drag it to\n"
 				"move that bracket's level, its x removes it (Enter in this field brings removed lines back).\n"
 				"A new value is for brackets without a level; existing levels stay.\n"
-				"0: off. Works while Brackfast Orders runs.")
+				"0: off. Works while the program runs.")
 		imgui.separator()
 
 		side = bracket.side_of(chart.entries, chart.stop) if chart.stop is not None else None
