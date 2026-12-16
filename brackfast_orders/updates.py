@@ -81,7 +81,9 @@ def is_prerelease(version: str) -> bool:
 def newest_entry(files: list[dict], product: str = "brackfast-orders", system: str = SYSTEM,
 		prereleases: bool = False) -> tuple[str, dict] | None:
 	"""(version, index entry) of the newest download for ``product`` on ``system`` (pre-releases only if asked)."""
-	pattern = re.compile(rf"^{re.escape(product)}-(\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?)(?:\+[0-9A-Za-z.]+)?-\d{{8}}-"
+	# <product>-<version>[+local][-yyyymmdd]-<system>.<ext>: the date in the name is optional (Brackfast Charts' archives
+	# without it since 2026-12-16; Brackfast Orders' with it)
+	pattern = re.compile(rf"^{re.escape(product)}-(\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?)(?:\+[0-9A-Za-z.]+)?(?:-\d{{8}})?-"
 		rf"{re.escape(system)}\.")
 	best: tuple | None = None
 	found = None

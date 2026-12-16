@@ -216,3 +216,13 @@ def test_helper_waits_for_the_processes_named_too(tmp_path):
 	script = updates.write_helper(app.pid, folder, staged, restart=False, also=(gateway.pid,))
 	subprocess.run(["cmd.exe", "/c", str(script)], capture_output=True, timeout=90, cwd=str(tmp_path))
 	assert gateway.poll() is not None and (folder / updates.PROGRAM).read_bytes() == b"new program"
+
+
+def test_a_name_without_a_date():
+	"""(2026-12-16) Brackfast Charts' archives are named without commit and date: brackfast-charts-0.1.1-windows.zip.
+	Read as well as the dated names; "+dirty" (uncommitted changes) still gives the version."""
+	names = ["brackfast-charts-0.1.0-20261216-windows.zip", "brackfast-charts-0.1.1-windows.zip",
+		"brackfast-charts-0.1.1-linux-x86_64.tar.xz", "brackfast-charts-0.1.2+dirty-windows.zip"]
+	assert updates.newest(names[:3], "brackfast-charts", "windows") == "0.1.1"
+	assert updates.newest(names[:3], "brackfast-charts", "linux-x86_64") == "0.1.1"
+	assert updates.newest(names, "brackfast-charts", "windows") == "0.1.2"
