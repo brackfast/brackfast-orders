@@ -40,6 +40,13 @@ The rewrite gives the same commit ids on every push, so no push needs force, exc
    `uv run --no-project tools/push_github_mirror.py https://github.com/brackfast/brackfast-orders.git --dry-run`.
 4. Push: the same without `--dry-run` (sign-in as in the gateway's MIRROR.md).
 
+## Since 2026-12-18: a folder of the monorepo
+
+On the self-hosted server this folder is now part of one repository with the other Brackfast programs. The script
+takes the folder's history out of it with `git subtree split` (the same commits as before, so the mirror goes on
+without a force push) and its tags from `refs/tags/<folder>/*`; nothing of the other folders reaches GitHub. The root's
+`tools/push_mirrors.py` pushes both mirrors, the Brackfast Gateway's and Brackfast Orders'.
+
 ## Updating the mirror
 
 After pushing to origin (every release, or whenever GitHub should catch up):

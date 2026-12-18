@@ -19,13 +19,13 @@ speaks the gateway protocol and connects to the broker:
 
 ## Run
 
-Brackfast Orders uses the Brackfast Gateway's protocol module from a folder next to it, so clone both side by side
-(the ready program, without any of this, is on [brackfast.io](https://brackfast.io)):
+Brackfast Orders uses the Brackfast Gateway's protocol module from a folder `gateway` next to it, so clone both side
+by side, into `gateway` and `orders` (the ready program, without any of this, is on [brackfast.io](https://brackfast.io)):
 
 ```bash
-git clone https://github.com/brackfast/brackfast-gateway.git
-git clone https://github.com/brackfast/brackfast-orders.git
-cd brackfast-orders
+git clone https://github.com/brackfast/brackfast-gateway.git gateway
+git clone https://github.com/brackfast/brackfast-orders.git orders
+cd orders
 ```
 
 Python 3.13 and [uv](https://docs.astral.sh/uv/) are needed. Then:
