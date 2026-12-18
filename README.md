@@ -9,7 +9,7 @@
 connected to a live account it shows nothing of it and sends no orders.
 
 Bracket orders clicked into a chart. Brackfast Orders never talks to a broker's API directly; it
-connects to the Brackfast Gateway (`brackfast_gateway`, `../brackfast-gateway`, ws://127.0.0.1:4102/), which
+connects to the Brackfast Gateway (`brackfast_gateway`, `../gateway`, ws://127.0.0.1:4102/), which
 speaks the gateway protocol and connects to the broker:
 
 - **Alpaca:** through Alpaca's APIs, with the keys in the gateway.

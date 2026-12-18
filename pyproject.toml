@@ -25,7 +25,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-brackfast-gateway = { path = "../brackfast-gateway", editable = true }
+brackfast-gateway = { path = "../gateway", editable = true }
 
 [tool.uv]
 # reinstall Brackfast Orders (and so rewrite brackfast_orders/_version.py) after a commit or a new tag

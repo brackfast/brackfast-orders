@@ -10,7 +10,7 @@ Gateway's. Both archives are built on Windows; nothing needs a compiler.
 | Start | `brackfast-orders.cmd` (pythonw: no console window) | `./brackfast-orders`, prints to its terminal |
 | Settings, log | `%APPDATA%\Brackfast Orders` | `~/.config/Brackfast Orders` |
 
-The sibling folder `../brackfast-gateway` must be next to this one: the build copies the whole gateway package from it
+The sibling folder `../gateway` must be next to this one: the build copies the whole gateway package from it
 (`brackfast_gateway/`, beside `brackfast_orders/`, with the gateway's LICENSE and USER-README.md as
 `brackfast_gateway/README.txt`), plus `brackfast-gateway.cmd` / `brackfast-gateway` and `LICENSES.txt` (which part is
 under which license). Orders starts that gateway when none runs (`brackfast_gateway.autostart`); in the app's folder

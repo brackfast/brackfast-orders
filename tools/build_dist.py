@@ -11,7 +11,7 @@ brackfast-orders[-beta]/:
 	brackfast-orders.cmd / brackfast-orders     the launcher (double-click)
 	brackfast-gateway.cmd / brackfast-gateway   the Brackfast Gateway on its own (Orders starts it when none runs)
 	brackfast_orders/                           Brackfast Orders, as Python source: what is in the repository (FSL)
-	brackfast_gateway/                          the Brackfast Gateway, as Python source, from ../brackfast-gateway
+	brackfast_gateway/                          the Brackfast Gateway, as Python source, from ../gateway
 	                                            (MIT: brackfast_gateway/LICENSE; its guide brackfast_gateway/README.txt),
 	                                            Interactive Brokers' client brackfast_gateway/ibkrio/ in it
 	python/                                     a standalone Python (python-build-standalone, as uv's) with the
@@ -50,7 +50,7 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GATEWAY = ROOT.parent / "brackfast-gateway"              # the editable dependency: shipped whole, next to Orders
+GATEWAY = ROOT.parent / "gateway"              # the editable dependency: shipped whole, next to Orders
 CACHE = ROOT / "build" / "cache"
 NAME = "brackfast-orders"
 OWN = ("brackfast_orders",)                              # our package, as source (ibkrio: the gateway's since 2026-12-07)
