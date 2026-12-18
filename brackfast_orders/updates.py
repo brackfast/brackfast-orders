@@ -379,7 +379,10 @@ def write_helper(pid: int, folder: Path, new: Path, restart: bool = True, progra
 			'echo %DATE% %TIME% failed: the old version kept>>"%LOG%"',
 			":start",
 			'if "%RESTART%"=="0" goto end',
-			f'start "" "%TARGET%\\{program}"',
+			# a launcher (.cmd) run here, in this hidden console: `start` would open a console of its own (cmd /K) that
+			# stays, its current folder the new one, and the next update could not move it (seen 2026-12-18)
+			(f'call "%TARGET%\\{program}"' if program.lower().endswith((".cmd", ".bat"))
+				else f'start "" "%TARGET%\\{program}"'),
 			":end",
 			'del "%~f0"',
 		]

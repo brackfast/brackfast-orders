@@ -226,3 +226,16 @@ def test_a_name_without_a_date():
 	assert updates.newest(names[:3], "brackfast-charts", "windows") == "0.1.1"
 	assert updates.newest(names[:3], "brackfast-charts", "linux-x86_64") == "0.1.1"
 	assert updates.newest(names, "brackfast-charts", "windows") == "0.1.2"
+
+
+def test_the_helper_runs_a_launcher_in_its_own_hidden_console(tmp_path):
+	"""2026-12-18: `start "" launcher.cmd` opened a console (cmd /K) that stayed, its current folder the new one, so
+	the next update could not move that folder. A .cmd is called in the helper's hidden console now."""
+	folder = tmp_path / "app"
+	folder.mkdir()
+	if sys.platform != "win32":
+		return
+	text = updates.write_helper(1, folder, tmp_path / "app.new" / "app", program="brackfast-charts.cmd").read_text()
+	assert 'call "%TARGET%\\brackfast-charts.cmd"' in text and 'start "" "%TARGET%\\brackfast-charts.cmd"' not in text
+	text = updates.write_helper(1, folder, tmp_path / "app.new" / "app", program="other.exe").read_text()
+	assert 'start "" "%TARGET%\\other.exe"' in text
