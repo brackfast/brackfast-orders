@@ -2,8 +2,9 @@
 
 > **Read-only mirror.** This GitHub repository mirrors Brackfast Orders' own repository. Bug reports are welcome as
 > issues (the template asks what is needed); pull requests are not taken (CONTRIBUTING.md). Wishes and questions go
-> through the [feedback form](https://brackfast.io/#feedback). The ready-to-run program is on
-> [brackfast.io](https://brackfast.io).
+> through the [feedback form](https://brackfast.io/#feedback). A ready-to-run zip of Brackfast Orders is no longer
+> offered: its development continues as the order panel of Brackfast Charts, whose beta is on
+> [brackfast.io](https://brackfast.io). About this program: [brackfast.io/orders.html](https://brackfast.io/orders.html).
 
 **Paper accounts only.** Brackfast Orders works with paper accounts (and the Brackfast Gateway's simulated account);
 connected to a live account it shows nothing of it and sends no orders.
@@ -20,7 +21,8 @@ speaks the gateway protocol and connects to the broker:
 ## Run
 
 Brackfast Orders uses the Brackfast Gateway's protocol module from a folder `gateway` next to it, so clone both side
-by side, into `gateway` and `orders` (the ready program, without any of this, is on [brackfast.io](https://brackfast.io)):
+by side, into `gateway` and `orders` (there is no ready-to-run zip of Brackfast Orders any more; its order panel is in
+Brackfast Charts on [brackfast.io](https://brackfast.io)):
 
 ```bash
 git clone https://github.com/brackfast/brackfast-gateway.git gateway
